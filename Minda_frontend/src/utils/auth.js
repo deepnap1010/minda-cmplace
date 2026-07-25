@@ -5,6 +5,17 @@ export const isAdminUser = (user) =>
   user?.isAdmin === true ||
   String(user?.userRole?.name || "").toLowerCase() === "admin";
 
+// A compliance admin: full compliance privileges (like the super admin, but
+// scoped to the compliance module). Granted by giving a user a role named
+// "Compliance Admin" (or "Compliance Manager"). Super admins always qualify.
+// Recognised by role NAME so the super admin can simply create + assign the
+// role — no per-page permission checkboxes needed.
+export const isComplianceAdmin = (user) => {
+  if (isAdminUser(user)) return true;
+  const roleName = String(user?.userRole?.name || "").trim().toLowerCase();
+  return roleName === "compliance admin" || roleName === "compliance manager";
+};
+
 // A plant-scoped admin: manages only their own plant (employee_plant). Ranks
 // below the super admin (never both). Backend enforces the real boundary; this
 // just drives what the UI shows/pre-fills.

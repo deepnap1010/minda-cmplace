@@ -202,12 +202,6 @@ export const getTemplateByIdService = async (
   return plainResult
 }
 
-const FILL_FROM_SOURCES = ['SAP_EMPLOYEE', 'SAP_MATERIAL', 'SAP_PLANT']
-const normalizeFillFrom = (v) => {
-  const s = (v || '').toString().trim().toUpperCase()
-  return FILL_FROM_SOURCES.includes(s) ? s : null
-}
-
 export const addFieldToTemplateService = async (
   templateId,
   {

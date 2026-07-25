@@ -23,12 +23,7 @@ class Config {
     TIMELABS_AUTH_KEY;
     TIMELABS_ENCRYPTION_KEY;
     SAP_SYNC_API_KEY;        // key Minda's engineers send (x-api-key) to pull the template->SAP feed
-    SAP_SYNC_RETENTION_DAYS;
-    SAP_ODATA_BASE_URL;
-    SAP_ODATA_USER;
-    SAP_ODATA_PASSWORD;
-    SAP_MASTER_SYNC_HOURS;
-    SAP_ODATA_TLS_INSECURE; // SENT rows older than this many days are auto-deleted (default 10)
+    SAP_SYNC_RETENTION_DAYS; // SENT rows older than this many days are auto-deleted (default 10)
     constructor() {
         this.DB_HOST = process.env.DB_HOST?.trim();
         this.DB_PORT = process.env.DB_PORT?.trim();
@@ -49,13 +44,9 @@ class Config {
         this.TIMELABS_AUTH_KEY = process.env.TIMELABS_AUTH_KEY?.trim();
         this.TIMELABS_ENCRYPTION_KEY = process.env.TIMELABS_ENCRYPTION_KEY?.trim();
         this.SAP_SYNC_API_KEY = process.env.SAP_SYNC_API_KEY?.trim();
-        this.SAP_ODATA_BASE_URL = process.env.SAP_ODATA_BASE_URL?.trim() || "https://vhjayps4ci.sap.jpmgroup.co.in:44300";
-        this.SAP_ODATA_USER = process.env.SAP_ODATA_USER?.trim() || "jfe01";
-        this.SAP_ODATA_PASSWORD = process.env.SAP_ODATA_PASSWORD?.trim() || "jfe@12345";
-        this.SAP_MASTER_SYNC_HOURS = process.env.SAP_MASTER_SYNC_HOURS?.trim() || "12";
-        this.SAP_ODATA_TLS_INSECURE = process.env.SAP_ODATA_TLS_INSECURE?.trim() || "true";
         this.SAP_SYNC_RETENTION_DAYS = process.env.SAP_SYNC_RETENTION_DAYS?.trim() || "10";
     }
 };
 
 export const config = new Config();
+

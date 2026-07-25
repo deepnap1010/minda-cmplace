@@ -18,10 +18,17 @@ const ViewCompliance = ({ open, onClose, record }) => {
   const renderValue = (f) => {
     const v = record[f.field_key];
     if (f.field_type === "file") {
-      return record[f.field_key] ? (
-        <a href={record[f.field_key]} target="_blank" rel="noreferrer" className="text-blue-600 flex items-center gap-1 hover:underline">
-          View file <ExternalLink size={14} />
-        </a>
+      const docs = Array.isArray(record.certificate_docs) && record.certificate_docs.length
+        ? record.certificate_docs
+        : record[f.field_key] ? [record[f.field_key]] : [];
+      return docs.length ? (
+        <span className="flex flex-col items-end gap-1">
+          {docs.map((url, i) => (
+            <a key={i} href={url} target="_blank" rel="noreferrer" className="text-blue-600 flex items-center gap-1 hover:underline">
+              View file{docs.length > 1 ? ` ${i + 1}` : ""} <ExternalLink size={14} />
+            </a>
+          ))}
+        </span>
       ) : "—";
     }
     if (f.field_key === "category_id") return record.category_name || "—";

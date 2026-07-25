@@ -32,14 +32,8 @@ export default function CngDashboard() {
   // Only admins may pull the machine-validation checklist sheet.
   const { logedinUser } = useLogin()
   // Super admin (all plants) or a plant admin (their plant only) may download.
-  // A plant admin needs BOTH the flag and a plant: the server resolves their
-  // scope as (is_plant_admin && employee_plant), so a plant admin with no plant
-  // assigned is refused by every write. Showing the buttons anyway produced the
-  // worst version of that — every action visible, every action 403, and nothing
-  // saying why. Mirror the server's rule so the UI and the API agree.
-  const me = logedinUser?.data
-  const canDownloadChecklists = !!(me?.is_admin || (me?.is_plant_admin && me?.employee_plant))
-  const canSetSerials = canDownloadChecklists // super admin or plant admin (with a plant)
+  const canDownloadChecklists = !!(logedinUser?.data?.is_admin || logedinUser?.data?.is_plant_admin)
+  const canSetSerials = canDownloadChecklists // super admin or plant admin
   const [downloading, setDownloading] = useState(false)
   const [serialOpen, setSerialOpen] = useState(false)
   const [linesOpen, setLinesOpen] = useState(false)

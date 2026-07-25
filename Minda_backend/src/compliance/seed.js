@@ -173,6 +173,20 @@ async function main() {
     );
     console.log(`  ✓ certificate: set required on ${certRequired} sub-category form(s)`);
 
+    // 3d) Admin-controlled defaults (hidden from plant heads at fill time):
+    //     "Does this compliance have an expiry date?" defaults to YES, and
+    //     "Renewal Before" defaults to 30 days, on EVERY sub-category form.
+    const [hasExpiryDefaulted] = await ComplianceFieldModel.update(
+        { default_value: "true" },
+        { where: { field_key: HAS_EXPIRY_FIELD_KEY } }
+    );
+    const renewalDef = DEFAULT_FIELDS.find((f) => f.field_key === "reprocess_timeline");
+    const [renewalDefaulted] = await ComplianceFieldModel.update(
+        { default_value: renewalDef?.default_value || "30 days" },
+        { where: { field_key: "reprocess_timeline" } }
+    );
+    console.log(`  ✓ admin defaults: has-expiry=YES on ${hasExpiryDefaulted}, renewal-before=30 days on ${renewalDefaulted} sub-category form(s)`);
+
     const total = await ComplianceModel.count();
     console.log(`  ✓ compliances table now has ${total} rows`);
 }

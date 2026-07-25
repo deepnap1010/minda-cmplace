@@ -40,7 +40,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { useLogin } from "../hooks/useLogin";
-import { getPermissionPaths, isAdminUser, isPlantAdmin } from "../utils/auth";
+import { getPermissionPaths, isAdminUser, isComplianceAdmin, isPlantAdmin } from "../utils/auth";
 
 const Sidebar = ({ isMobileOpen, setIsMobileOpen }) => {
   const { logedinUser, logOutUser } = useLogin();
@@ -57,6 +57,7 @@ const Sidebar = ({ isMobileOpen, setIsMobileOpen }) => {
   const hasCngAssignment = (myAssignQ.data?.assignments || []).length > 0;
   const IsSuper = isAdminUser(user);
   const IsPlantAdmin = isPlantAdmin(user);
+  const IsComplianceAdmin = isComplianceAdmin(user);
 
   const closeMobile = () => setIsMobileOpen(false);
   const [openMenu, setOpenMenu] = useState(null);
@@ -262,6 +263,8 @@ const Sidebar = ({ isMobileOpen, setIsMobileOpen }) => {
 
           const allowedChildren = item.children.filter((child) => {
             if (userSpecificPaths.includes(child?.path)) return true; // always-on
+            // A compliance admin sees every compliance page without per-page grants.
+            if (IsComplianceAdmin && child?.path?.startsWith("/compliance")) return true;
             // Exact grant OR any DEEPER grant under this page. The exact-only
             // check silently hid Live_processing from every stage-scoped
             // operator: a role holding just "/cng/live/1" never string-matched
@@ -320,27 +323,43 @@ const Sidebar = ({ isMobileOpen, setIsMobileOpen }) => {
 
               {openMenu === item.name && (
                 <div className="ml-6 flex flex-col gap-1 ">
-                  {item.children.map((child) => (
-                    <NavLink
-                      key={child.name}
-                      to={child.path}
-                      onClick={closeMobile}
-                      className={({ isActive }) =>
-                        `flex items-center gap-2 p-2 rounded-md text-sm
+                  {item.children.map((child) => {
+                    // Highlight the ONE most-specific child. NavLink's default
+                    // marks a parent path (e.g. /compliance) active on every
+                    // nested route, so the dashboard link stayed lit everywhere.
+                    // A child is active when the URL matches its path (or a
+                    // sub-route of it) AND no sibling is a longer, closer match.
+                    const cur = location.pathname;
+                    const path = child.path || "";
+                    const selfMatch = cur === path || cur.startsWith(path + "/");
+                    const active =
+                      selfMatch &&
+                      !item.children.some(
+                        (s) =>
+                          s.path &&
+                          s.path !== path &&
+                          s.path.length > path.length &&
+                          (cur === s.path || cur.startsWith(s.path + "/")),
+                      );
+                    return (
+                      <NavLink
+                        key={child.name}
+                        to={child.path}
+                        onClick={closeMobile}
+                        className={`flex items-center gap-2 p-2 rounded-md text-sm
    whitespace-nowrap overflow-hidden
-   ${isActive
-                          ? "bg-blue-100 text-blue-600 font-normal"
-                          : "text-gray-600 hover:bg-gray-100"
-                        }`
-                      }
-
-                    >
-                      {child.icon}
-                      <span className="truncate max-w-[160px]">
-                        {child.name}
-                      </span>
-                    </NavLink>
-                  ))}
+   ${active
+                            ? "bg-blue-100 text-blue-600 font-normal"
+                            : "text-gray-600 hover:bg-gray-100"
+                          }`}
+                      >
+                        {child.icon}
+                        <span className="truncate max-w-[160px]">
+                          {child.name}
+                        </span>
+                      </NavLink>
+                    );
+                  })}
                 </div>
               )}
             </div>

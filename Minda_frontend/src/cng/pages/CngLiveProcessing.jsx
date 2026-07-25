@@ -86,15 +86,6 @@ const ICON_BY_KEY = {
   gauge: Gauge,
   wrench: Wrench,
 };
-// Line names are compared case-insensitively and trimmed. The registry has been
-// filled by different people over time, so the SAME line exists as "Line 1" on
-// the pipes and "LINE 1" on the machines. SQL Server's default collation is
-// case-insensitive, so the server matched them and these JS comparisons did not —
-// the mismatch showed up as a station with no machines, a blade banner that
-// vanished, or a queue that filtered everything out, with nothing explaining why.
-const sameLine = (a, b) =>
-  String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
-
 const stageIcon = (no) => ICON_BY_KEY[STAGES[no - 1]?.icon] || CircleDot;
 // Stage glyph. stageIcon() is a lookup into a static map, not a component
 // factory, but assigning its result to a capitalized local and rendering it as
@@ -883,7 +874,7 @@ function CuttingForm() {
   // the .xlsx checksheet. Scoped to the line currently selected in the form.
   const bladeQ = useCngBladeStatus(vals.line);
   const bladeMut = useLogBladeChange();
-  const blade = (bladeQ.data?.data || []).find((b) => sameLine(b.line, vals.line)) || null;
+  const blade = (bladeQ.data?.data || []).find((b) => b.line === vals.line) || null;
   const [bladeMsg, setBladeMsg] = useState("");
   const [sheetBusy, setSheetBusy] = useState(false);
   function changeBlade() {
@@ -1396,7 +1387,7 @@ function StageStation({ stageNo, onReject, onMachineChange, readOnly = false }) 
   // A pipe matches the current line/model/shift selection. In-progress pipes are
   // always kept visible so the running pipe can be completed even under a filter.
   const matchesSel = (p) =>
-    (!sel.line || !p.line || sameLine(p.line, sel.line)) &&
+    (!sel.line || !p.line || p.line === sel.line) &&
     (!sel.model || p.model === sel.model) &&
     (!sel.shift || p.shift === sel.shift);
   const visibleAll = pipes.filter((p) => p.status === "in-progress" || matchesSel(p));

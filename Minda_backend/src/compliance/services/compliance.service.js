@@ -38,16 +38,39 @@ const parseCustom = (val) => {
     }
 };
 
+// certificate_doc holds a JSON array of URLs now; legacy rows hold one plain URL.
+// Normalise to an array for the UI.
+const parseDocUrls = (value) => {
+    if (!value) return [];
+    if (Array.isArray(value)) return value.filter(Boolean);
+    if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed.startsWith("[")) {
+            try {
+                const arr = JSON.parse(trimmed);
+                return Array.isArray(arr) ? arr.filter(Boolean) : [];
+            } catch { /* fall through */ }
+        }
+        return [value];
+    }
+    return [];
+};
+
 // Flat shape for the UI: real columns + custom values spread to top level (so the
 // dynamic form reads row[field_key] uniformly), plus derived status & join names.
 export const serializeCompliance = (row) => {
     const obj = typeof row.toJSON === "function" ? row.toJSON() : row;
     const custom = parseCustom(obj.custom_data);
     const { status, days_to_expiry } = deriveComplianceStatus(obj.expiry_date);
+    const docs = parseDocUrls(obj.certificate_doc);
     return {
         ...obj,
         ...custom,
         custom_data: custom,
+        // certificate_docs: full array; certificate_doc: first URL (back-compat
+        // for single-file displays that read a plain string).
+        certificate_docs: docs,
+        certificate_doc: docs[0] || null,
         status,
         days_to_expiry,
         category_name: obj.category?.name || null,
@@ -93,11 +116,14 @@ export const createComplianceService = async (flatPayload) => {
     record.is_template = false; // records only — the catalog uses the catalog service
     // Inherit name/category from the definition if the form no longer collects them
     // (fields are per-sub-category now, so those inputs can be removed by an admin).
-    if ((!record.category_id || !record.compliance_name) && record.template_id) {
+    if ((!record.category_id || !record.compliance_name || !record.frequency) && record.template_id) {
         const tpl = await ComplianceModel.findByPk(record.template_id);
         if (tpl) {
             if (!record.category_id) record.category_id = tpl.category_id;
             if (!record.compliance_name) record.compliance_name = tpl.compliance_name;
+            // Renewal frequency is admin-only — plant heads don't submit it, so
+            // inherit the sub-category's frequency the super admin configured.
+            if (!record.frequency) record.frequency = tpl.frequency;
         }
     }
     await resolveCategoryCode(record);

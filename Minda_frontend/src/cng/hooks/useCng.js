@@ -632,7 +632,7 @@ export function useCngChecklistTemplates(stageNo = '') {
   })
 }
 
-// Create or update a named form. body: { id?, name, items }.
+// Save one stage's form. body: { stageNo, items }.
 export function useSetChecklistTemplate() {
   const qc = useQueryClient()
   return useMutation({
@@ -641,24 +641,12 @@ export function useSetChecklistTemplate() {
   })
 }
 
-// Delete a form. Any stage holding it falls back to its built-in form.
+// Reset one stage back to the built-in form.
 export function useResetChecklistTemplate() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (formId) =>
-      (await axiosHandler.delete(`/cng/checklist-template/${formId}`)).data,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['cng-checklist-template'] }),
-  })
-}
-
-// Point a stage at a form — or unassign it with a blank templateId, which puts
-// the stage back on its built-in form. Several stages may share one form.
-// body: { stageNo, templateId }.
-export function useAssignChecklistForm() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (body) =>
-      (await axiosHandler.put('/cng/checklist-template/assign', body)).data,
+    mutationFn: async (stageNo) =>
+      (await axiosHandler.delete(`/cng/checklist-template/${stageNo}`)).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cng-checklist-template'] }),
   })
 }

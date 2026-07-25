@@ -99,7 +99,7 @@ export const DEFAULT_FIELDS = [
   // between Issue Date and Expiry. Controls whether Expiry shows on the form.
   { field_key: "has_expiry", label: "Does this compliance have an expiry date?", field_type: "checkbox", is_required: false, is_important: false, is_system: false, sort_order: 6, default_value: "true", help_text: "Uncheck for certificates that never expire" },
   { field_key: "expiry_date", label: "Expiry / Valid Upto", field_type: "date", is_required: false, is_important: true, is_system: true, sort_order: 7, config: { alert_days_before: DEFAULT_LEAD_DAYS } },
-  { field_key: "reprocess_timeline", label: "Renewal Before", field_type: "text", is_required: false, is_important: false, is_system: true, sort_order: 8, placeholder: "e.g. 60 days before expiry" },
+  { field_key: "reprocess_timeline", label: "Renewal Before", field_type: "text", is_required: false, is_important: false, is_system: true, sort_order: 8, default_value: "30 days", placeholder: "e.g. 60 days before expiry" },
   { field_key: "checklist", label: "Required Documents / Checklist", field_type: "textarea", is_required: false, is_important: false, is_system: true, sort_order: 9 },
   { field_key: "responsible_person", label: "Responsible Person", field_type: "text", is_required: false, is_important: false, is_system: true, sort_order: 10 },
   { field_key: "department", label: "Responsible Department", field_type: "text", is_required: false, is_important: false, is_system: true, sort_order: 11 },

@@ -22,13 +22,15 @@ const Legend = ({ color, n, label }) => (
   </span>
 );
 
-/* One sub-category row — shared between the card popup and (historically) the
-   inline list, so the look stays identical. */
-const ItemRow = ({ it, highlighted, onView }) => (
-  <div
-    className={`px-5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
+/* One sub-category row — the whole row is clickable to open the review drawer
+   (works for filled AND unfilled items; unfilled shows an empty state). */
+const ItemRow = ({ it, highlighted, onOpen }) => (
+  <button
+    type="button"
+    onClick={() => onOpen(it)}
+    className={`w-full text-left px-5 py-2.5 flex items-center justify-between gap-3 transition-colors ${
       highlighted ? "bg-blue-50/80" : "hover:bg-gray-50"
-    }`}
+    } ${focusRing}`}
   >
     <div className="flex items-center gap-2.5 min-w-0">
       {it.filled ? (
@@ -45,21 +47,14 @@ const ItemRow = ({ it, highlighted, onView }) => (
     </div>
     <div className="flex items-center gap-2 shrink-0">
       <StatusBadge status={it.status} />
-      {it.filled && it.record && (
-        <button
-          type="button"
-          onClick={() => onView(it.record)}
-          className={`p-1.5 rounded-lg text-gray-400 hover:bg-gray-200 hover:text-gray-700 transition ${focusRing}`}
-          aria-label={`View record for ${it.compliance_name}`}
-        >
-          <Eye size={14} aria-hidden="true" />
-        </button>
-      )}
+      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-gray-400" aria-hidden="true">
+        <Eye size={14} /> View
+      </span>
     </div>
-  </div>
+  </button>
 );
 
-const CategoryCard = ({ group, onOpen, onViewRecord, statusFilter, cardRef }) => {
+const CategoryCard = ({ group, onOpen, onOpenItem, statusFilter, cardRef }) => {
   const { total, compliant, dueSoon, overdue, filled, pending, pct } = summarizeGroup(group.items);
   const [showItems, setShowItems] = useState(false);
 
@@ -93,9 +88,14 @@ const CategoryCard = ({ group, onOpen, onViewRecord, statusFilter, cardRef }) =>
 
   const actionLabel = pct === 100 ? "Review" : filled === 0 ? "Start" : "Continue";
 
-  const viewFromModal = (record) => {
+  const openItem = (it) => {
     setShowItems(false);
-    onViewRecord(record);
+    // Carry the master-category context so the drawer can show Form X · Name.
+    onOpenItem({
+      ...it,
+      category_name: it.category_name || group.name,
+      category_code: it.category_code || group.code,
+    });
   };
 
   return (
@@ -261,7 +261,7 @@ const CategoryCard = ({ group, onOpen, onViewRecord, statusFilter, cardRef }) =>
                     key={it.template_id}
                     it={it}
                     highlighted={statusFilter && it.status === statusFilter}
-                    onView={viewFromModal}
+                    onOpen={openItem}
                   />
                 ))}
               </div>

@@ -2,6 +2,8 @@ import { Op } from "sequelize";
 import {
     ComplianceCategoryModel,
     ComplianceModel,
+    ComplianceFieldModel,
+    CompliancePlantRequirementModel,
 } from "../models/index.js";
 
 export const listCategoriesService = async () => {
@@ -36,11 +38,51 @@ export const updateCategoryService = async (id, data) => {
     return category.update(data);
 };
 
-export const deleteCategoryService = async (id) => {
+// What a category delete would remove — powers the confirmation dialog.
+export const categoryDeletionImpact = async (id) => {
+    const rows = await ComplianceModel.findAll({
+        where: { category_id: id },
+        attributes: ["_id", "is_template"],
+    });
+    return {
+        subCategories: rows.filter((r) => r.is_template).length,
+        records: rows.filter((r) => !r.is_template).length,
+    };
+};
+
+// Cascade-delete a category together with its sub-category definitions, all of
+// their fields, and any plant requirements. Filled plant RECORDS (real data)
+// block the delete unless force=true, so a category is never wiped by accident.
+export const deleteCategoryService = async (id, { force = false } = {}) => {
     const category = await ComplianceCategoryModel.findByPk(id);
-    if (!category) return null;
+    if (!category) return { notFound: true };
+
+    const rows = await ComplianceModel.findAll({
+        where: { category_id: id },
+        attributes: ["_id", "is_template"],
+    });
+    const templateIds = rows.filter((r) => r.is_template).map((r) => r._id);
+    const records = rows.filter((r) => !r.is_template).length;
+
+    if (records > 0 && !force) {
+        return { blocked: true, records, subCategories: templateIds.length, category };
+    }
+
+    // fields owned by this category's sub-categories (+ any category-scoped ones)
+    if (templateIds.length) {
+        await ComplianceFieldModel.destroy({ where: { template_id: { [Op.in]: templateIds } } });
+    }
+    await ComplianceFieldModel.destroy({ where: { category_id: id } });
+    // plant requirements referencing the category or its sub-categories
+    await CompliancePlantRequirementModel.destroy({ where: { category_id: id } });
+    if (templateIds.length) {
+        await CompliancePlantRequirementModel.destroy({ where: { template_id: { [Op.in]: templateIds } } });
+    }
+    // all compliance rows under the category (sub-category templates + records)
+    const removedCompliances = await ComplianceModel.destroy({ where: { category_id: id } });
     await category.destroy();
-    return category;
+
+    return { blocked: false, category, subCategories: templateIds.length, records, removedCompliances };
 };
 
 export const findCategoryByName = async (name) => {

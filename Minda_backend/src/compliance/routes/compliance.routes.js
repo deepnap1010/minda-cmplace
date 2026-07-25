@@ -18,6 +18,7 @@ import {
     createComplianceCategory,
     updateComplianceCategory,
     deleteComplianceCategory,
+    getComplianceCategoryImpact,
 } from "../controllers/complianceCategory.controller.js";
 import {
     getCategoriesWithCounts,
@@ -57,6 +58,7 @@ router.get("/categories", listComplianceCategories);
 router.get("/categories/with-counts", getCategoriesWithCounts);
 router.post("/category/create", Validater(complianceCategoryValidationSchema), createComplianceCategory);
 router.put("/category/update/:id", updateComplianceCategory);
+router.get("/category/:id/impact", getComplianceCategoryImpact);
 router.delete("/category/delete/:id", deleteComplianceCategory);
 
 // ---- Catalog: sub-category compliance definitions (per category) -----------
@@ -93,8 +95,8 @@ router.get("/stats", complianceStats);
 
 // ---- Compliance register ---------------------------------------------------
 router.get("/list", listCompliance);
-router.post("/create", upload.single("certificate_doc"), Validater(complianceValidationSchema), createCompliance);
-router.put("/update/:id", upload.single("certificate_doc"), updateCompliance);
+router.post("/create", upload.array("certificate_doc", 10), Validater(complianceValidationSchema), createCompliance);
+router.put("/update/:id", upload.array("certificate_doc", 10), updateCompliance);
 router.delete("/delete/:id", deleteCompliance);
 
 export default router;

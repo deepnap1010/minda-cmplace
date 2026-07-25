@@ -1,4 +1,3 @@
-// Minda_backend/src/models/initModels.js
 import { AssemblyModal } from './AssemblyLine.modal.js'
 import { PartModal } from './Part.modal.js'
 import { CheckListModal } from './checkList.modal.js'
@@ -21,7 +20,6 @@ import { WorkflowModel } from './workflow.modal.js'
 import { WorkflowApprovalModel } from './workflowApproval.model.js'
 import { PlcDataModel } from './plcData.model.js'
 import { PlcProductModel } from './plcProduct.model.js'
-import { PlcMachineModel } from './plcMachine.model.js'
 import { QualityCheckModel } from './qualityCheck.model.js'
 import { PlcDashboardModel } from './plcDashboard.model.js'
 import { WorkerConfigModel } from './workerConfig.model.js'
@@ -455,7 +453,6 @@ export const initModels = () => {
     WorkflowApprovalModel,
     PlcDataModel,
     PlcProductModel,
-    PlcMachineModel,
     QualityCheckModel,
     PlcDashboardModel,
     WorkerConfigModel,

@@ -8,13 +8,12 @@ import {
   listChecklistTemplates,
   saveChecklistTemplate,
   resetChecklistTemplate as resetChecklistTemplateService,
-  assignChecklistTemplate,
 } from '../services/checklist.service.js'
 import { userScope } from '../../utils/plantScope.js'
 
 // GET /cng/checklist/status — does the logged-in operator need to validate now?
 export const getChecklistStatus = AsyncHandler(async (req, res) => {
-  const result = await checklistStatusService(req.currentUser)
+  const result = checklistStatusService(req.currentUser)
   res.status(200).json({ message: 'ok', ...result })
 })
 
@@ -70,10 +69,9 @@ export const setChecklistTemplate = AsyncHandler(async (req, res) => {
     res.status(403).json({ message: "You are not allowed to edit checklist forms" });
     return;
   }
-  const { id, name, items } = req.body || {};
+  const { stageNo, items } = req.body || {};
   const data = await saveChecklistTemplate({
-    id,
-    name,
+    stageNo,
     items,
     byUser: req.currentUser?.user_id || req.currentUser?.full_name || "",
   });
@@ -89,23 +87,4 @@ export const resetChecklistTemplate = AsyncHandler(async (req, res) => {
   }
   const data = await resetChecklistTemplateService(req.params.stageNo);
   res.status(200).json({ message: "Checklist form reset", ...data });
-});
-
-
-// PUT /cng/checklist-template/assign — point a stage at a form (blank templateId
-// unassigns, putting the stage back on its built-in form). Several stages may
-// share one form. Body: { stageNo, templateId }
-export const assignChecklistForm = AsyncHandler(async (req, res) => {
-  const scope = userScope(req.currentUser);
-  if (scope.level === "none") {
-    res.status(403).json({ message: "You are not allowed to edit checklist forms" });
-    return;
-  }
-  const { stageNo, templateId } = req.body || {};
-  const data = await assignChecklistTemplate({
-    stageNo,
-    templateId,
-    byUser: req.currentUser?.user_id || req.currentUser?.full_name || "",
-  });
-  res.status(200).json({ message: "Form assigned", ...data });
 });

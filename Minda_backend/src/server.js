@@ -21,7 +21,6 @@ import { startPlcDashboardWorker } from "./services/plcDashboardWorker.service.j
 import { startMachineHistoryWorker } from "./services/machineHistoryWorker.service.js";
 import { startComplianceAlertWorker } from "./compliance/services/complianceAlerts.service.js";
 import { loadStages } from "./cng/cng.constants.js";
-import { startSapMasterSyncWorker } from "./services/sapMasterData.service.js";
 
 
 const SERVER_PORT = 9021;
@@ -150,10 +149,6 @@ async function Connections() {
 
     startPlcDashboardWorker();
     startMachineHistoryWorker();
-    // SAP master-data cache: ensures sap_* tables + template_fields.fill_from,
-    // then pulls Employee/Material/Plant every SAP_MASTER_SYNC_HOURS (default 12h).
-    // Soft-fails when the VPN to SAP is down — cached data keeps serving autosuggest.
-    startSapMasterSyncWorker();
     // Sweeps filled compliances and alerts each plant's head about certificates
     // entering their configured expiry window (default 30 days).
     startComplianceAlertWorker();

@@ -14,17 +14,20 @@ import {
   Search,
   X,
 } from "lucide-react";
-import ViewCompliance from "../components/ViewCompliance";
+import ComplianceReviewDrawer from "../components/ComplianceReviewDrawer";
 import MultiStepComplianceModal from "../components/MultiStepComplianceModal";
 import RadialProgress from "../components/plant-compliance/RadialProgress";
 import MetricTile from "../components/plant-compliance/MetricTile";
 import CategoryCard from "../components/plant-compliance/CategoryCard";
-import PlantComplianceSkeleton, { NoPlantAssigned } from "../components/plant-compliance/PlantComplianceSkeleton";
+import PlantComplianceSkeleton from "../components/plant-compliance/PlantComplianceSkeleton";
+import PlantPickerGrid from "../components/plant-compliance/PlantPickerGrid";
 import PlantComplianceEmpty from "../components/plant-compliance/PlantComplianceEmpty";
 import QueryError from "../components/plant-compliance/QueryError";
 import NearExpiryBanner from "../components/plant-compliance/NearExpiryBanner";
 import { usePlantAssigned, usePlantNearExpiry, useMyPlantCompliance } from "../hooks/usePlantCompliance";
 import { useComplianceMasters } from "../hooks/useComplianceMasters";
+import { useLogin } from "../../hooks/useLogin";
+import { isComplianceAdmin } from "../../utils/auth";
 import { COMPLIANCE_STATUS } from "../constants";
 import {
   derivePlantComplianceData,
@@ -46,7 +49,13 @@ const PlantCompliance = ({ mine = false }) => {
   const params = useParams();
   const my = useMyPlantCompliance();
   const { plants } = useComplianceMasters();
+  const { logedinUser } = useLogin();
   const categoriesRef = useRef(null);
+
+  // Compliance admins (and super admins) can edit the admin-only fields
+  // (frequency, renewal-before, has-expiry) anywhere — only a plain plant head
+  // viewing their own plant is restricted.
+  const restrictedPlantHead = mine && !isComplianceAdmin(logedinUser?.data);
 
   const plantId = mine ? my.data?.plant_id : params.plantId;
   const plantName = mine
@@ -60,7 +69,7 @@ const PlantCompliance = ({ mine = false }) => {
   const nearExpiry = mine ? (my.data?.nearExpiry ?? []) : (nearQuery.data ?? []);
 
   const [modal, setModal] = useState(null);
-  const [view, setView] = useState(null);
+  const [detailItem, setDetailItem] = useState(null);
   const [statusFilter, setStatusFilter] = useState(null);
   const [search, setSearch] = useState("");
 
@@ -97,8 +106,10 @@ const PlantCompliance = ({ mine = false }) => {
     return <PlantComplianceSkeleton mine={mine} plantName={plantName} />;
   }
 
+  // Super admin (or any user without a single assigned plant) opening
+  // "My Plant Compliance" picks a plant from the full list instead of a dead end.
   if (mine && !plantId) {
-    return <NoPlantAssigned />;
+    return <PlantPickerGrid />;
   }
 
   if (isError) {
@@ -296,7 +307,7 @@ const PlantCompliance = ({ mine = false }) => {
                   onOpen={() =>
                     setModal({ items: g.items, groupName: g.name, groupCode: g.code })
                   }
-                  onViewRecord={(rec) => setView(rec)}
+                  onOpenItem={(it) => setDetailItem(it)}
                 />
               ))}
             </div>
@@ -311,11 +322,25 @@ const PlantCompliance = ({ mine = false }) => {
           items={modal.items}
           groupName={modal.groupName}
           groupCode={modal.groupCode}
+          isPlantHead={restrictedPlantHead}
           onClose={() => setModal(null)}
         />
       )}
 
-      <ViewCompliance open={!!view} record={view} onClose={() => setView(null)} />
+      <ComplianceReviewDrawer
+        open={!!detailItem}
+        item={detailItem}
+        plantName={plantName}
+        onClose={() => setDetailItem(null)}
+        onEdit={(it) => {
+          setDetailItem(null);
+          setModal({
+            items: [it],
+            groupName: it.category_name || it.compliance_name,
+            groupCode: it.category_code,
+          });
+        }}
+      />
     </div>
   );
 };

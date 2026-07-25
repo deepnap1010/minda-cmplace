@@ -16,7 +16,7 @@ export default function ChecklistModal({ stageNo, stageName, shift, onSubmitted 
   // never sees a different form than the one their answers are scored against.
   const tplQ = useCngChecklistTemplates(stageNo)
   const checkpoints = useMemo(() => {
-    const fromServer = tplQ.data?.data?.stages?.find((t) => Number(t.stageNo) === Number(stageNo))?.items
+    const fromServer = tplQ.data?.data?.find((t) => Number(t.stageNo) === Number(stageNo))?.items
     return fromServer?.length ? fromServer : checklistForStage(stageNo)
   }, [tplQ.data, stageNo])
   const submitMut = useSubmitCngChecklist()

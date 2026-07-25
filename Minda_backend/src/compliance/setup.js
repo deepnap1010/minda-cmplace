@@ -40,6 +40,13 @@ export async function setupComplianceTables() {
     await addCol("compliances", "form_code", "form_code NVARCHAR(20) NULL");
     await addCol("compliances", "alert_sent_for", "alert_sent_for DATE NULL");
 
+    // certificate_doc now holds a JSON array of file URLs (multiple documents).
+    // Widen the legacy NVARCHAR(1000) column to MAX so many URLs fit. Idempotent.
+    await sequelize.query(`
+        IF COL_LENGTH('compliances', 'certificate_doc') IS NOT NULL
+            ALTER TABLE compliances ALTER COLUMN certificate_doc NVARCHAR(MAX) NULL;
+    `).catch(() => { /* already widened / type differs — safe to ignore */ });
+
     // Drop the legacy unique(plant_id, category_id) index — a plant may now hold
     // many sub-category rows under one category. Finds the non-PK unique index
     // dynamically so we don't depend on Sequelize's generated name.

@@ -24,10 +24,16 @@ import { config } from "../../config.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const fileUrl = (file) =>
-    file
-        ? `${config.NODE_ENV !== "development" ? config.SERVER_URL : config.LOCAL_SERVER_URL}/files/${file.filename}`
-        : null;
+// Absolute base for served files. Uses SERVER_URL in production, LOCAL_SERVER_URL
+// in dev. Falls back to the backend's own localhost origin when neither is set
+// (LOCAL_SERVER_URL is commonly left blank in dev) so file links never become
+// "undefined/files/…". Files are served by THIS backend at /files.
+const LOCAL_FALLBACK = "http://localhost:9021";
+const fileBase = () => {
+    const base = config.NODE_ENV !== "development" ? config.SERVER_URL : config.LOCAL_SERVER_URL;
+    return (base || LOCAL_FALLBACK).replace(/\/+$/, "");
+};
+const fileUrl = (file) => (file ? `${fileBase()}/files/${file.filename}` : null);
 
 // Enforce the sub-category's own file rules (size). The UI warns first; this is
 // the server-side safety net. Deletes the just-uploaded temp file on reject.
@@ -52,6 +58,27 @@ const removeStoredFile = (docUrl) => {
         /* already gone — ignore */
     }
 };
+
+// certificate_doc holds a JSON array of URLs now; legacy rows hold one plain URL.
+// Normalise either shape to a URL array.
+const parseDocUrls = (value) => {
+    if (!value) return [];
+    if (Array.isArray(value)) return value;
+    if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed.startsWith("[")) {
+            try {
+                const arr = JSON.parse(trimmed);
+                return Array.isArray(arr) ? arr.filter(Boolean) : [];
+            } catch { /* fall through to single-url */ }
+        }
+        return [value];
+    }
+    return [];
+};
+
+// Remove every stored file referenced by a certificate_doc value (array or single).
+const removeStoredFiles = (value) => parseDocUrls(value).forEach(removeStoredFile);
 
 // GET /compliance/form-config?plant_id=&category_id=&template_id= → fields + categories (+ prefill)
 export const getComplianceFormConfig = AsyncHandler(async (req, res) => {
@@ -101,9 +128,9 @@ export const getMyPlantCompliance = AsyncHandler(async (req, res) => {
 
 export const createCompliance = AsyncHandler(async (req, res) => {
     const data = { ...req.body };
-    if (req.file) {
-        await assertFileAllowed(req.file, data.template_id);
-        data.certificate_doc = fileUrl(req.file);
+    if (req.files?.length) {
+        for (const f of req.files) await assertFileAllowed(f, data.template_id);
+        data.certificate_doc = JSON.stringify(req.files.map(fileUrl));
     }
     const result = await createComplianceService(data);
     // Real-time: if this certificate is already inside its alert window, tell the
@@ -134,12 +161,33 @@ export const updateCompliance = AsyncHandler(async (req, res) => {
     if (!exist) throw new NotFoundError("Compliance not found", "updateCompliance()");
 
     const data = { ...req.body };
-    if (req.file) {
-        await assertFileAllowed(req.file, data.template_id || exist.template_id);
-        removeStoredFile(exist.certificate_doc);
-        data.certificate_doc = fileUrl(req.file);
+
+    // Which already-stored documents to KEEP (the edit/renew form sends this as
+    // a JSON array). null = the form didn't send it, so don't disturb old files.
+    let keptExisting = null;
+    if (data.existing_docs !== undefined) {
+        keptExisting = parseDocUrls(data.existing_docs);
+        delete data.existing_docs; // not a real column — keep it out of custom_data
+    }
+
+    // Validate + collect any newly uploaded files.
+    const newUrls = [];
+    if (req.files?.length) {
+        for (const f of req.files) {
+            await assertFileAllowed(f, data.template_id || exist.template_id);
+            newUrls.push(fileUrl(f));
+        }
+    }
+
+    if (keptExisting !== null || newUrls.length) {
+        const oldUrls = parseDocUrls(exist.certificate_doc);
+        // If the form didn't specify a kept-list, keep every old file (append only).
+        const finalKept = keptExisting !== null ? keptExisting : oldUrls;
+        // Delete the files the user removed from the set.
+        oldUrls.filter((u) => !finalKept.includes(u)).forEach(removeStoredFile);
+        data.certificate_doc = JSON.stringify([...finalKept, ...newUrls]);
     } else {
-        // no new file: don't touch the stored certificate
+        // nothing about documents changed
         delete data.certificate_doc;
     }
 
@@ -152,7 +200,7 @@ export const updateCompliance = AsyncHandler(async (req, res) => {
 export const deleteCompliance = AsyncHandler(async (req, res) => {
     const result = await deleteComplianceService(req.params.id);
     if (!result) throw new NotFoundError("Compliance not found", "deleteCompliance()");
-    removeStoredFile(result.certificate_doc);
+    removeStoredFiles(result.certificate_doc);
     res.status(StatusCodes.OK).json({ message: "Compliance deleted successfully", data: result });
 });
 

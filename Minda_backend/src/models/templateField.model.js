@@ -37,13 +37,6 @@ export const TemplateFieldModel = sequelize.define(
       allowNull: true,
     },
     type: { type: DataTypes.ENUM("HOD",'User','Approval'), allowNull: true,defaultValue:'User' },
-    // Which SAP master feeds this field's autosuggest on the fill/submission UI.
-    // null = manual typing. Column is auto-added at boot by ensureSapMasterTables().
-    fill_from: {
-      type: DataTypes.STRING(30),
-      allowNull: true,
-      validate: { isIn: [["SAP_EMPLOYEE", "SAP_MATERIAL", "SAP_PLANT"]] },
-    },
     group_id: { type: DataTypes.UUID, allowNull: true },
     parent_id: { type: DataTypes.UUID, allowNull: true },
     is_submission_only: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
@@ -54,3 +47,4 @@ export const TemplateFieldModel = sequelize.define(
     indexes: [{ fields: ["template_id"] }],
   }
 );
+

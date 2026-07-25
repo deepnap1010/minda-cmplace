@@ -85,6 +85,7 @@ const MultiStepComplianceModal = ({
   items = [],
   groupName,
   groupCode,
+  isPlantHead = false,
 }) => {
   const [stepIndex, setStepIndex] = useState(0);
   const [completed, setCompleted] = useState({});
@@ -379,6 +380,7 @@ const MultiStepComplianceModal = ({
                 key={`${currentItem.template_id}-${stepIndex}`}
                 plantId={plantId}
                 item={currentItem}
+                isPlantHead={isPlantHead}
                 stepLabel={`Form ${currentItem.form_code || `${groupCode || ""}${stepIndex + 1}`}`}
                 stepIndex={stepIndex}
                 totalSteps={totalSteps}
@@ -472,6 +474,7 @@ const MultiStepComplianceModal = ({
 const StepForm = ({
   plantId,
   item,
+  isPlantHead,
   stepLabel,
   stepIndex,
   totalSteps,
@@ -631,6 +634,7 @@ const StepForm = ({
           categories={categories}
           initialValues={initialValues}
           existingRecord={isEdit ? item.record : null}
+          isPlantHead={isPlantHead}
           hiddenValues={{
             plant_id: plantId,
             template_id: effectiveTemplateId,

@@ -20,9 +20,11 @@ import {
   ArrowUpRight,
   Layers,
   FolderPlus,
+  Trash2,
 } from "lucide-react";
 import ComplianceFormBuilder from "../components/ComplianceFormBuilder";
 import NewCategoryModal from "../components/NewCategoryModal";
+import DeleteCategoryModal from "../components/DeleteCategoryModal";
 import { useComplianceRegister } from "../hooks/useComplianceRegister";
 import { useComplianceCatalog } from "../hooks/useComplianceCatalog";
 import { usePlantsSummary } from "../hooks/usePlantCompliance";
@@ -147,6 +149,7 @@ const ComplianceDashboard = () => {
   const plantsQuery = usePlantsSummary();
   const [builderOpen, setBuilderOpen] = useState(false);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [deleteCategory, setDeleteCategory] = useState(null);
 
   const stats = statsQuery?.data ?? {};
   const categories = categoriesQuery?.data ?? [];
@@ -332,25 +335,48 @@ const ComplianceDashboard = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {categories.map((c, i) => {
                 const a = ACCENTS[i % ACCENTS.length];
+                const open = () => navigate(`/compliance/category/${c._id}`);
                 return (
-                  <button
+                  <div
                     key={c._id}
-                    onClick={() => navigate(`/compliance/category/${c._id}`)}
-                    className={`group relative text-left bg-white rounded-2xl border border-gray-100 ring-1 ${a.ring} shadow-sm p-5 pt-6 hover:shadow-xl ${a.glow} hover:-translate-y-1 transition-all duration-200 overflow-hidden`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={open}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        open();
+                      }
+                    }}
+                    className={`group relative cursor-pointer text-left bg-white rounded-2xl border border-gray-100 ring-1 ${a.ring} shadow-sm p-5 pt-6 hover:shadow-xl ${a.glow} hover:-translate-y-1 transition-all duration-200 overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`}
                   >
                     {/* top accent bar */}
                     <span
                       className={`absolute top-0 left-0 h-1 w-full bg-gradient-to-r ${a.bar}`}
                     />
 
-                    {/* icon + code */}
+                    {/* icon + code + delete */}
                     <div className="flex items-start justify-between mb-3">
                       <div className={`p-2.5 rounded-xl ${a.chip}`}>
                         <FolderOpen size={18} />
                       </div>
-                      <span className={`text-[10px] font-bold uppercase tracking-widest px-2 py-1 rounded-md ${a.chip}`}>
-                        Form {c.code}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-[10px] font-bold uppercase tracking-widest px-2 py-1 rounded-md ${a.chip}`}>
+                          Form {c.code}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteCategory(c);
+                          }}
+                          aria-label={`Delete category ${c.name}`}
+                          title="Delete category"
+                          className="p-1.5 rounded-lg text-gray-300 hover:text-rose-600 hover:bg-rose-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
 
                     {/* name */}
@@ -373,7 +399,7 @@ const ComplianceDashboard = () => {
                         <ArrowUpRight size={11} />
                       </span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -573,6 +599,12 @@ const ComplianceDashboard = () => {
         open={categoryModalOpen}
         onClose={() => setCategoryModalOpen(false)}
       />
+      {deleteCategory && (
+        <DeleteCategoryModal
+          category={deleteCategory}
+          onClose={() => setDeleteCategory(null)}
+        />
+      )}
     </div>
   );
 };

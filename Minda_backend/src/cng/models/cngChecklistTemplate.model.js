@@ -2,29 +2,27 @@
 import { Sequelize, DataTypes } from "sequelize";
 import { sequelize } from "../../sequelize.js";
 
-// A NAMED shift-start validation form — a reusable library entry, not something
-// owned by one stage.
+// The DEFINITION of a stage's shift-start validation form — what
+// cng_checklist stores SUBMISSIONS of. One row per stage.
 //
-// Keyed by its own id rather than by stage_no, because the same form genuinely
-// runs at several stations: Bottom Spinning and Neck Spinning check the same
-// things. Keying by stage forced a copy per stage, and copies drift — someone
-// edits the checkpoint at stage 2, forgets stage 5, and two stations quietly
-// validate against different rules while both look configured. One form, many
-// stages (see cngChecklistStageForm) makes that impossible.
+// Split from the submission deliberately: a submission is a historical record
+// and must never change when the form is edited, or last month's checksheet
+// would quietly rewrite itself. The submission keeps its own copy of the labels
+// and limits as filled (see cngChecklist.items), so editing this template
+// affects future shifts only.
 //
 // `items` is a JSON array of field definitions:
 //   { label, type: 'bool' | 'number', unit?, min?, max? }
 // A 'number' field is in-spec when min <= value <= max; either bound may be
 // absent, meaning unbounded on that side.
 //
-// Submissions (cng_checklist) keep their OWN copy of the labels and limits as
-// filled, so editing a form here never rewrites a checksheet that was already
-// signed.
+// A stage with NO row here falls back to the built-in defaults in the service,
+// so nothing changes until an admin edits a form.
 export const CngChecklistTemplateModel = sequelize.define(
   "CngChecklistTemplate",
   {
     _id: { type: DataTypes.UUID, defaultValue: Sequelize.literal("NEWID()"), primaryKey: true },
-    name: { type: DataTypes.STRING(120), allowNull: false },
+    stage_no: { type: DataTypes.INTEGER, allowNull: false, unique: true },
     updated_by: { type: DataTypes.STRING(120), allowNull: true },
     // TEXT + JSON get/set — DataTypes.JSON does not serialise through tedious.
     items: {

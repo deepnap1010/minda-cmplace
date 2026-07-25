@@ -13,6 +13,8 @@ export const useComplianceCategories = () => {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["compliance-categories"] });
     qc.invalidateQueries({ queryKey: ["compliance-categories-counts"] }); // dashboard cards
+    qc.invalidateQueries({ queryKey: ["compliance-all-templates"] });     // field studio tree
+    qc.invalidateQueries({ queryKey: ["compliance-plants-summary"] });    // plant tables
     qc.invalidateQueries({ queryKey: ["compliance-form-config"] });
   };
 
@@ -28,8 +30,12 @@ export const useComplianceCategories = () => {
     onError: (e) => toast.error(e?.response?.data?.message || "Failed to update category"),
   });
 
+  // Accepts an id, or { id, force } to also remove filled plant records.
   const remove = useMutation({
-    mutationFn: (id) => complianceApi.deleteCategory(id),
+    mutationFn: (arg) =>
+      typeof arg === "object"
+        ? complianceApi.deleteCategory(arg.id, arg.force)
+        : complianceApi.deleteCategory(arg),
     onSuccess: (d) => { invalidate(); toast.success(d?.message || "Category deleted"); },
     onError: (e) => toast.error(e?.response?.data?.message || "Failed to delete category"),
   });

@@ -3,7 +3,6 @@ import { AsyncHandler } from "../utils/asyncHandler.js";
 import {
   fetchSyncDataService,
   pendingCountService,
-  fetchOutboundWindowService,
 } from "../services/templateSync.service.js";
 
 /**
@@ -26,18 +25,5 @@ export const pullTemplateSync = AsyncHandler(async (req, res) => {
 /** GET /sync/templates/pending-count → queue stats (does NOT change any status). */
 export const templateSyncPendingCount = AsyncHandler(async (_req, res) => {
   const data = await pendingCountService();
-  res.status(StatusCodes.OK).json({ success: true, ...data });
-});
-
-/**
- * GET /sync/templates/outbound?hours=12&entity_type=&limit=
- * Windowed, NON-consuming feed: all template-module changes (definitions,
- * submissions, approvals) captured in the last N hours (default 12), grouped
- * per entity_type. Built for the every-12h scheduled pull. Does NOT flip
- * PENDING -> SENT, so it never disturbs the exactly-once /sync/templates feed.
- */
-export const pullOutboundWindow = AsyncHandler(async (req, res) => {
-  const { hours, entity_type, limit } = req.query;
-  const data = await fetchOutboundWindowService({ hours, entity_type, limit });
   res.status(StatusCodes.OK).json({ success: true, ...data });
 });

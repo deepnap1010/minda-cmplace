@@ -8,105 +8,80 @@ import {
   Trash2,
   Plus,
   Check,
+  RotateCcw,
   ToggleLeft,
   Hash,
-  Layers,
 } from "lucide-react";
 import {
   useCngChecklistTemplates,
   useSetChecklistTemplate,
   useResetChecklistTemplate,
-  useAssignChecklistForm,
+  useCngStages,
 } from "../hooks/useCng";
 
-// Builder for the shift-start validation forms.
+// The builder for each stage's shift-start validation form — what the operator
+// fills before they can work, and what the checksheet is built from.
 //
-// A form is a NAMED, reusable thing, and stages point at one — so the same form
-// can run at several stations without copying it. Copies were the trap: edit the
-// checkpoint at stage 2, forget stage 5, and two stations validate against
-// different rules while both look configured.
+// Two field types, deliberately only two: a YES/NO checkpoint, and a NUMBER with
+// an optional min/max. Everything on the process spec is one of those, and a
+// third type would need its own scoring rule in the submit path, which is where
+// a form builder starts silently passing machines it should have failed.
 //
-// Two field types only: a YES/NO checkpoint and a NUMBER with optional min/max.
-// Every checkpoint on the process spec is one of those, and a third type would
-// need its own scoring rule in the submit path — which is exactly where a form
-// builder starts quietly passing machines it should have failed.
+// A stage nobody has edited runs the built-in form, so this changes nothing until
+// it is used, and "Reset" puts a stage back to that.
 export default function ChecklistFormModal({ onClose }) {
   const tplQ = useCngChecklistTemplates();
+  const stagesQ = useCngStages();
   const save = useSetChecklistTemplate();
-  const del = useResetChecklistTemplate();
-  const assign = useAssignChecklistForm();
+  const reset = useResetChecklistTemplate();
 
-  const forms = tplQ.data?.data?.forms || [];
-  const stages = tplQ.data?.data?.stages || [];
-
-  // Never let a generic string hide what actually failed. A save can fail for
-  // reasons only the server knows (tables not migrated, permissions, a validation
-  // rule), and "Could not save the form" tells the admin nothing and leaves them
-  // with no next step. Order: the server's own message, then axios's, then the
-  // status code — whichever exists first is the most specific thing we have.
-  const errText = (e, fallback) =>
-    e?.response?.data?.message ||
-    e?.response?.data?.error ||
-    (e?.response?.status ? `${fallback} (HTTP ${e.response.status})` : null) ||
-    e?.message ||
-    fallback;
-
-  const [openId, setOpenId] = useState(null); // form being edited ('' = new one)
-  const [draft, setDraft] = useState(null); // { name, items }
+  const templates = tplQ.data?.data || [];
+  const stages = stagesQ.data?.data || [];
+  const [stageNo, setStageNo] = useState(null);
+  const [draft, setDraft] = useState(null); // null = showing what the server has
+  const [savedAt, setSavedAt] = useState(null);
   const [err, setErr] = useState("");
-  const [savedId, setSavedId] = useState(null);
 
-  const editing = openId !== null;
-  const current = openId ? forms.find((f) => f.id === openId) : null;
-  // Derived, not seeded through an effect: a background refetch can never wipe an
-  // edit in progress, and there is no cascading render.
-  const value = draft ?? {
-    name: current?.name || "",
-    items: current?.items || [],
-  };
+  const active = stageNo ?? templates[0]?.stageNo ?? 1;
+  const serverItems = templates.find((t) => Number(t.stageNo) === Number(active))?.items || [];
+  const isCustom = templates.find((t) => Number(t.stageNo) === Number(active))?.isCustom;
+  // Derived, not seeded through an effect: a background refetch can never wipe
+  // an edit in progress, and there is no cascading render.
+  const items = draft ?? serverItems;
 
-  const startNew = () => {
-    setOpenId("");
-    setDraft({ name: "", items: [{ label: "", type: "bool" }] });
-    setErr("");
-  };
-  const startEdit = (f) => {
-    setOpenId(f.id);
-    setDraft(null);
-    setErr("");
-  };
-  const closeEditor = () => {
-    setOpenId(null);
-    setDraft(null);
+  const stageName = (n) =>
+    stages.find((s) => Number(s.stageNo ?? s.no) === Number(n))?.name ||
+    templates.find((t) => Number(t.stageNo) === Number(n)) ? `Stage ${n}` : `Stage ${n}`;
+
+  const pickStage = (n) => {
+    setStageNo(n);
+    setDraft(null); // a different stage has a different form
     setErr("");
   };
 
-  const patch = (p) => setDraft({ ...value, ...p });
-  const setItem = (i, p) => patch({ items: value.items.map((it, x) => (x === i ? { ...it, ...p } : it)) });
+  const setItem = (i, patch) =>
+    setDraft(items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
   const addItem = (type) =>
-    patch({
-      items: [...value.items, type === "number" ? { label: "", type: "number", unit: "" } : { label: "", type: "bool" }],
-    });
-  const removeItem = (i) => patch({ items: value.items.filter((_, x) => x !== i) });
-  const move = (i, d) => {
-    const j = i + d;
-    if (j < 0 || j >= value.items.length) return;
-    const next = [...value.items];
+    setDraft([...items, type === "number" ? { label: "", type: "number", unit: "" } : { label: "", type: "bool" }]);
+  const removeItem = (i) => setDraft(items.filter((_, idx) => idx !== i));
+  const move = (i, dir) => {
+    const j = i + dir;
+    if (j < 0 || j >= items.length) return;
+    const next = [...items];
     [next[i], next[j]] = [next[j], next[i]];
-    patch({ items: next });
+    setDraft(next);
   };
 
-  // Mirror of the server's rules, so the admin is told before they submit.
+  // Mirror of the server's rules so the admin is told before they submit.
   const localErr = (() => {
-    if (!editing) return "";
-    if (!String(value.name || "").trim()) return "The form needs a name.";
-    if (!value.items.length) return "A form needs at least one checkpoint.";
-    for (const it of value.items) {
+    if (!items.length) return "A form needs at least one checkpoint.";
+    for (const it of items) {
       if (!String(it.label || "").trim()) return "Every checkpoint needs a label.";
       if (it.type === "number") {
-        const mn = it.min === "" || it.min == null ? null : Number(it.min);
-        const mx = it.max === "" || it.max == null ? null : Number(it.max);
-        if (mn != null && mx != null && mn > mx) return `"${it.label}": minimum ${mn} is above maximum ${mx}.`;
+        const min = it.min === "" || it.min == null ? null : Number(it.min);
+        const max = it.max === "" || it.max == null ? null : Number(it.max);
+        if (min != null && max != null && min > max)
+          return `"${it.label}": minimum ${min} is above maximum ${max}.`;
       }
     }
     return "";
@@ -116,33 +91,25 @@ export default function ChecklistFormModal({ onClose }) {
     if (localErr) return;
     setErr("");
     save.mutate(
-      { id: openId || undefined, name: value.name, items: value.items },
+      { stageNo: active, items },
       {
-        onSuccess: (r) => {
-          setSavedId(r?.id || openId);
-          setTimeout(() => setSavedId(null), 1800);
-          closeEditor();
+        onSuccess: () => {
+          setDraft(null);
+          setSavedAt(active);
+          setTimeout(() => setSavedAt((s) => (s === active ? null : s)), 1800);
         },
-        onError: (e) => setErr(errText(e, "Could not save the form.")),
+        onError: (e) => setErr(e?.response?.data?.message || "Could not save the form."),
       },
     );
   };
 
-  const removeForm = (f) => {
-    const used = f.stages?.length
-      ? ` It is assigned to Stage ${f.stages.join(", Stage ")} — those stages go back to their built-in form.`
-      : "";
-    if (!window.confirm(`Delete "${f.name}"?${used}`)) return;
-    setErr("");
-    del.mutate(f.id, { onError: (e) => setErr(errText(e, "Could not delete.")) });
-  };
-
-  const setStageForm = (stageNo, templateId) => {
-    setErr("");
-    assign.mutate(
-      { stageNo, templateId },
-      { onError: (e) => setErr(errText(e, "Could not assign the form.")) },
-    );
+  const doReset = () => {
+    if (!window.confirm(`Reset Stage ${active} to the built-in form? Your custom checkpoints are removed.`))
+      return;
+    reset.mutate(active, {
+      onSuccess: () => setDraft(null),
+      onError: (e) => setErr(e?.response?.data?.message || "Could not reset."),
+    });
   };
 
   const inp =
@@ -157,7 +124,7 @@ export default function ChecklistFormModal({ onClose }) {
             <div>
               <h2 className="text-[15px] font-semibold">Checklist forms</h2>
               <p className="text-[11px] text-emerald-100">
-                Build a form once, then assign it to any stage — stations can share one
+                What each station's operator must validate before their shift
               </p>
             </div>
           </div>
@@ -171,23 +138,46 @@ export default function ChecklistFormModal({ onClose }) {
             <div className="flex items-center gap-2 py-8 text-sm text-gray-400">
               <Loader2 size={16} className="animate-spin" /> Loading…
             </div>
-          ) : editing ? (
-            /* ---------- editor ---------- */
+          ) : (
             <>
-              <div className="mb-3">
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-400">
-                  Form name
-                </label>
-                <input
-                  value={value.name}
-                  onChange={(e) => patch({ name: e.target.value })}
-                  placeholder="e.g. Spinning station — shift start"
-                  className={`${inp} w-full`}
-                />
+              {/* stage tabs */}
+              <div className="mb-4 flex flex-wrap gap-1.5">
+                {templates.map((t) => (
+                  <button
+                    key={t.stageNo}
+                    onClick={() => pickStage(t.stageNo)}
+                    className={`rounded-lg px-3 py-1.5 text-[12.5px] font-semibold transition ${
+                      Number(active) === Number(t.stageNo)
+                        ? "bg-emerald-600 text-white"
+                        : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                    }`}
+                  >
+                    {stageName(t.stageNo)}
+                    {t.isCustom && (
+                      <span
+                        className={`ml-1.5 rounded px-1 py-0.5 text-[9.5px] font-bold ${
+                          Number(active) === Number(t.stageNo)
+                            ? "bg-white/25 text-white"
+                            : "bg-emerald-100 text-emerald-700"
+                        }`}
+                      >
+                        custom
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
 
+              {!isCustom && !draft && (
+                <p className="mb-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[11.5px] text-gray-600">
+                  This stage runs the <b>built-in</b> form. Edit anything below and save to make it
+                  your own.
+                </p>
+              )}
+
+              {/* fields */}
               <div className="space-y-2">
-                {value.items.map((it, i) => (
+                {items.map((it, i) => (
                   <div key={i} className="rounded-xl border border-gray-200 bg-gray-50/60 p-2.5">
                     <div className="flex items-start gap-2">
                       <div className="flex flex-col gap-0.5 pt-1">
@@ -201,7 +191,7 @@ export default function ChecklistFormModal({ onClose }) {
                         </button>
                         <button
                           onClick={() => move(i, 1)}
-                          disabled={i === value.items.length - 1}
+                          disabled={i === items.length - 1}
                           className="text-[10px] leading-none text-gray-400 hover:text-gray-700 disabled:opacity-25"
                           title="Move down"
                         >
@@ -220,10 +210,14 @@ export default function ChecklistFormModal({ onClose }) {
                         />
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <button
-                            onClick={() => setItem(i, it.type === "number" ? { type: "bool" } : { type: "number" })}
+                            onClick={() =>
+                              setItem(i, it.type === "number" ? { type: "bool" } : { type: "number" })
+                            }
                             title="Switch answer type"
                             className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold ${
-                              it.type === "number" ? "bg-violet-100 text-violet-700" : "bg-emerald-100 text-emerald-700"
+                              it.type === "number"
+                                ? "bg-violet-100 text-violet-700"
+                                : "bg-emerald-100 text-emerald-700"
                             }`}
                           >
                             {it.type === "number" ? <Hash size={11} /> : <ToggleLeft size={11} />}
@@ -249,7 +243,9 @@ export default function ChecklistFormModal({ onClose }) {
                                 placeholder="max"
                                 className={`${inp} w-20`}
                               />
-                              <span className="text-[10.5px] text-gray-500">blank = no bound on that side</span>
+                              <span className="text-[10.5px] text-gray-500">
+                                blank = no bound on that side
+                              </span>
                             </>
                           )}
                         </div>
@@ -279,144 +275,54 @@ export default function ChecklistFormModal({ onClose }) {
                 >
                   <Plus size={14} /> Number with min / max
                 </button>
-              </div>
-            </>
-          ) : (
-            /* ---------- library + assignment ---------- */
-            <>
-              {tplQ.data?.data?.ready === false && (
-                <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12px] text-amber-900">
-                  <b>Checklist forms aren&apos;t set up on the server yet.</b> Stages are running
-                  their built-in checklists, which is safe — but saving a form here will fail until
-                  the table is created. Run on the server:
-                  <code className="mt-1 block rounded bg-amber-100 px-2 py-1 font-mono text-[11px]">
-                    npm run cng:checklist-template-setup
-                  </code>
-                </div>
-              )}
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Forms</span>
-                <button
-                  onClick={startNew}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[12.5px] font-semibold text-white hover:bg-emerald-700"
-                >
-                  <Plus size={14} /> New form
-                </button>
-              </div>
-
-              {forms.length === 0 ? (
-                <div className="rounded-xl border-2 border-dashed border-gray-200 bg-gray-50/50 py-7 text-center text-[13px] text-gray-400">
-                  No forms yet — every stage runs its built-in checklist.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {forms.map((f) => (
-                    <div key={f.id} className="rounded-xl border border-gray-200 bg-white px-3 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Layers size={14} className="text-emerald-600" />
-                        <span className="text-[13px] font-semibold text-gray-800">{f.name}</span>
-                        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10.5px] font-medium text-gray-500">
-                          {f.items.length} checkpoint{f.items.length === 1 ? "" : "s"}
-                        </span>
-                        {f.stages?.length ? (
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-medium text-emerald-700">
-                            Stage {f.stages.join(", ")}
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-medium text-amber-700">
-                            not assigned
-                          </span>
-                        )}
-                        {savedId === f.id && (
-                          <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-emerald-600">
-                            <Check size={12} /> Saved
-                          </span>
-                        )}
-                        <div className="ml-auto flex gap-1.5">
-                          <button
-                            onClick={() => startEdit(f)}
-                            className="rounded-lg border border-gray-200 px-2.5 py-1 text-[11.5px] font-medium text-gray-700 hover:bg-gray-50"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => removeForm(f)}
-                            disabled={del.isPending}
-                            className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                            title="Delete this form"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="mb-1.5 mt-5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
-                Which form each stage runs
-              </div>
-              <div className="space-y-1.5">
-                {stages.map((s) => (
-                  <div
-                    key={s.stageNo}
-                    className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-gray-50/60 px-3 py-2"
+                {isCustom && (
+                  <button
+                    onClick={doReset}
+                    disabled={reset.isPending}
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-[12.5px] font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
                   >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-200 text-[11px] font-bold text-gray-600">
-                      {s.stageNo}
-                    </span>
-                    <span className="text-[13px] font-medium text-gray-700">{s.stageName || `Stage ${s.stageNo}`}</span>
-                    <select
-                      value={s.formId || ""}
-                      onChange={(e) => setStageForm(s.stageNo, e.target.value)}
-                      disabled={assign.isPending}
-                      className={`${inp} ml-auto min-w-[190px]`}
-                    >
-                      <option value="">Built-in form</option>
-                      {forms.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
+                    {reset.isPending ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}{" "}
+                    Reset to built-in
+                  </button>
+                )}
               </div>
+
+              {(localErr || err) && (
+                <div className="mt-3 flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <span>{err || localErr}</span>
+                </div>
+              )}
 
               <p className="mt-3 text-[10.5px] leading-relaxed text-gray-500">
-                Assign one form to as many stages as you like — they all stay in step, because it
-                is the same form and not a copy. A stage left on <b>Built-in form</b> runs the
-                checklist the module shipped with. Answers are scored on the server against the
-                assigned form, not against anything the operator&apos;s browser sends.
+                A <b>Yes / No</b> checkpoint passes only on Yes. A <b>Number</b> passes when the reading
+                sits within min and max. The shift can&apos;t start until every checkpoint passes, and the
+                answers are scored on the server against this form — not against anything the operator&apos;s
+                browser sends.
               </p>
             </>
-          )}
-
-          {(localErr || err) && (
-            <div className="mt-3 flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              <span>{err || localErr}</span>
-            </div>
           )}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-3">
+          {savedAt === active && (
+            <span className="mr-auto inline-flex items-center gap-1.5 text-[12.5px] font-medium text-emerald-600">
+              <Check size={14} /> Saved
+            </span>
+          )}
           <button
-            onClick={editing ? closeEditor : onClose}
+            onClick={onClose}
             className="rounded-lg border border-gray-200 px-3.5 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
           >
-            {editing ? "Back" : "Close"}
+            Close
           </button>
-          {editing && (
-            <button
-              onClick={submit}
-              disabled={save.isPending || !!localErr}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {save.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save form
-            </button>
-          )}
+          <button
+            onClick={submit}
+            disabled={save.isPending || !!localErr}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {save.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save form
+          </button>
         </div>
       </div>
     </div>

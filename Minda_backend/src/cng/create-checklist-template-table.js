@@ -1,10 +1,7 @@
 // Minda_backend/src/cng/create-checklist-template-table.js
 /**
- * Creates the checklist form tables:
- *   cng_checklist_template   — the library of named shift-start forms
- *   cng_checklist_stage_form — which form each stage runs (several stages may
- *                              share one form)
- * Previously these forms were hard-coded in the frontend.
+ * Creates `cng_checklist_template` — the admin-editable DEFINITION of each
+ * stage's shift-start validation form (previously hard-coded in the frontend).
  *
  * sync({alter:false}) only creates MISSING tables, and only runs at boot when
  * DB_SYNC=true or NODE_ENV=development, so a production deploy needs this.
@@ -18,22 +15,20 @@
  */
 import { config } from "../config.js";
 import { sequelize } from "../sequelize.js";
-import { CngChecklistTemplateModel, CngChecklistStageFormModel } from "./models/index.js";
+import { CngChecklistTemplateModel } from "./models/index.js";
 
 void config;
 
 async function main() {
   await sequelize.authenticate();
   await CngChecklistTemplateModel.sync();
-  await CngChecklistStageFormModel.sync();
   const [[chk]] = await sequelize.query(
-    `SELECT OBJECT_ID('cng_checklist_template', 'U') AS tpl,
-            OBJECT_ID('cng_checklist_stage_form', 'U') AS link`
+    `SELECT OBJECT_ID('cng_checklist_template', 'U') AS present`
   );
   console.log(
-    chk?.tpl != null && chk?.link != null
-      ? "  ✓ cng_checklist_template + cng_checklist_stage_form are ready."
-      : "  ✗ checklist form tables could not be verified."
+    chk?.present != null
+      ? "  ✓ cng_checklist_template is ready."
+      : "  ✗ cng_checklist_template could not be verified."
   );
 }
 

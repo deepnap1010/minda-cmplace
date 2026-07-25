@@ -1,4 +1,3 @@
-// Minda_backend/src/routes.js
 import { Router } from 'express'
 
 // ------------------  local imports -------------------
@@ -24,13 +23,13 @@ import TemplateSubmissionRoutes from './routes/templateSubmission.routes.js'
 import PlcDataRoutes from './routes/plcData.routes.js'
 import { createPlcData } from './controller/plcData.controller.js'
 import PlcProductRoutes from './routes/plcProduct.routes.js'
-import PlcMachineRoutes from './routes/plcMachine.routes.js'
 import QualityCheckRoutes from './routes/qualityCheck.routes.js'
 import PlcDashboardRoutes from './routes/plcDashboard.routes.js'
 import MachineHistoryRoutes from './routes/machineHistory.routes.js'
 import StatusHistourRoutes from './routes/statusHistory.routes.js'
 import EmailRoutes from './routes/email.routes.js'
 import ProductionLogsRoutes from './routes/productionLogs.routes.js'
+import ComplianceRoutes from './compliance/routes/compliance.routes.js'
 
 // Outbound template->SAP sync feed (API-key auth, pull-based).
 import TemplateSyncRoutes from './routes/templateSync.routes.js'
@@ -71,12 +70,11 @@ routes.use('/plc-data', PlcDataRoutes)
 routes.use('/plc-dashboard', Authorization, PlcDashboardRoutes)
 routes.use('/machine-history', Authorization, MachineHistoryRoutes)
 routes.use('/plc-products', Authorization, PlcProductRoutes)
-// Machine display names (device_id -> readable name) used by the reports.
-routes.use('/plc-machines', Authorization, PlcMachineRoutes)
 routes.use('/quality-check', Authorization, QualityCheckRoutes)
 routes.use('/status-history', Authorization, StatusHistourRoutes)
 routes.use('/email', Authorization, EmailRoutes)
 routes.use('/production-logs', Authorization, ProductionLogsRoutes)
+routes.use('/compliance', Authorization, ComplianceRoutes)
 
 // Outbound template->SAP feed for Minda's engineers (API-key auth, NOT user login).
 // syncFeedAccessLog runs first so every hit is recorded — including rejected keys.

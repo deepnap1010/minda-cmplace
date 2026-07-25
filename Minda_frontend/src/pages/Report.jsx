@@ -1,4 +1,3 @@
-// Minda_frontend/src/pages/Report.jsx
 import React, { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { usePlcReport, usePlcReportOptions } from "../hooks/usePlcData";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,7 +15,6 @@ const COLORS = ["#3b82f6", "#10b981", "#ef4444"];
 const getQrPayloadForRow = (row) => ({
   Company: row?.Company ?? "—", Plant: row?.Plant ?? "—",
   Product: row?.Product ?? "—", Model: row?.Model ?? "—",
-  Machine: row?.MachineName ?? "—",
   LineNumber: row?.LineNumber ?? "—", LineName: row?.LineName ?? "—",
   BarcodeTag: row?.BarcodeTag ?? "—", BarcodeStatus: row?.BarcodeStatus ?? "—",
   BarcodeDateTime: row?.BarcodeDateTime ?? null,
@@ -62,7 +60,6 @@ const TableRow = React.memo(({ row, onQrClick, onParamsClick }) => {
         {row.CalculatedProduction}
         {row.CalculatedProduction === 0 && " (Machine Error)"}
       </td>
-      <td className="whitespace-nowrap px-4 py-2 text-[13px] text-gray-900 border-b border-r border-gray-200">{row.MachineName ?? "—"}</td>
       <td className="whitespace-nowrap px-4 py-2 text-[12px] font-medium text-gray-900 border-b border-r border-gray-200">{row.Model ?? "—"}</td>
       <td className="whitespace-nowrap px-4 py-2 text-[12px] font-medium text-gray-900 border-b border-r border-gray-200">{row.Shift ?? "—"}</td>
       <td className="px-4 py-2 text-[13px] text-gray-900 border-b border-r border-gray-200">{row.Operator ?? "—"}</td>
@@ -123,7 +120,6 @@ const Report = () => {
   const [selectedDuration, setSelectedDuration] = useState("all");
   const [selectedCompany,  setSelectedCompany]  = useState("all");
   const [selectedPlant,    setSelectedPlant]    = useState("all");
-  const [selectedMachine,  setSelectedMachine]  = useState("all"); // device_id
   const [startDate,  setStartDate]  = useState("");
   const [endDate,    setEndDate]    = useState("");
   const [startTime,  setStartTime]  = useState("");
@@ -141,7 +137,6 @@ const queryParams = useMemo(() => ({
   limit: itemsPerPage,
   ...(selectedCompany  !== "all" && { company_name: selectedCompany }),
   ...(selectedPlant    !== "all" && { plant_name:   selectedPlant }),
-  ...(selectedMachine  !== "all" && { device_id:    selectedMachine }),
   ...(selectedProduct  !== "all" && { model:        selectedProduct }), // ← product ki jagah model
   ...(selectedStatus   !== "all" && { status:       selectedStatus }),
   ...(selectedDuration !== "all" && {
@@ -149,7 +144,7 @@ const queryParams = useMemo(() => ({
     startDate, endDate, startTime, endTime,
   }),
 }), [
-  currentPage, selectedCompany, selectedPlant, selectedMachine, selectedProduct,
+  currentPage, selectedCompany, selectedPlant, selectedProduct,
   selectedStatus, selectedDuration, startDate, endDate, startTime, endTime,
 ]);
 
@@ -194,27 +189,7 @@ const productSummaries = apiData.productSummaries || [];
   // ✅ sirf yeh teen lines chahiye
 const companyOptions = getPlcReportOptions?.data?.companies || [];
 const plantOptions   = getPlcReportOptions?.data?.plants   || [];
-const machineOptions = getPlcReportOptions?.data?.machines || [];
-// Models narrowed to the chosen machine. The map is keyed lowercase because
-// different agents report the same device_id with different casing. With no
-// machine chosen the full list stands.
-const modelsByMachine = getPlcReportOptions?.data?.modelsByMachine || {};
-const modelOptions =
-  selectedMachine !== "all"
-    ? modelsByMachine[String(selectedMachine).trim().toLowerCase()] || []
-    : getPlcReportOptions?.data?.models || [];
-
-// Changing machine must drop a model that machine never ran — otherwise the two
-// filters contradict each other and the report is permanently empty with nothing
-// on screen explaining why.
-const handleMachineChange = (deviceId) => {
-  setSelectedMachine(deviceId);
-  const allowed =
-    deviceId !== "all"
-      ? modelsByMachine[String(deviceId).trim().toLowerCase()] || []
-      : getPlcReportOptions?.data?.models || [];
-  setSelectedProduct((m) => (m !== "all" && !allowed.includes(m) ? "all" : m));
-};
+const modelOptions   = getPlcReportOptions?.data?.models   || [];
 
     // * Add a lightweight GET /plc-data/report/options endpoint that returns
     //   { products: [], companies: [], plants: [] } from DB DISTINCT queries.
@@ -228,7 +203,7 @@ const handleMachineChange = (deviceId) => {
 
   // Reset page when filters change
   useEffect(() => { setCurrentPage(1); }, [
-    selectedCompany, selectedPlant, selectedMachine, selectedProduct,
+    selectedCompany, selectedPlant, selectedProduct,
     selectedStatus, selectedDuration, startDate, endDate, startTime, endTime,
   ]);
 
@@ -270,7 +245,7 @@ const handleMachineChange = (deviceId) => {
 
   // ── Reset filters ──
   const handleResetFilters = useCallback(() => {
-    setSelectedCompany("all"); setSelectedPlant("all"); setSelectedMachine("all"); setSelectedProduct("all");
+    setSelectedCompany("all"); setSelectedPlant("all"); setSelectedProduct("all");
     setSelectedDuration("all"); setStartDate(""); setEndDate("");
     setStartTime(""); setEndTime(""); setSelectedStatus("all");
     setCurrentPage(1);
@@ -456,30 +431,12 @@ const handleDownloadExcel = useCallback(async () => {
                       </select>
                     </div>
 
-                    {/* Machine — placed BEFORE Models because it narrows them.
-                        Shows the machine's name where one has been set, and its
-                        raw device id otherwise, so an unnamed machine is still
-                        selectable rather than missing. */}
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[11px] font-semibold text-slate-500">Machine</label>
-                      <select value={selectedMachine} onChange={(e) => handleMachineChange(e.target.value)}
-                        className="h-9 w-36 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 max-w-[10vw]">
-                        <option value="all">All Machines</option>
-                        {machineOptions.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-                      </select>
-                    </div>
-
                     {/* Product */}
                     <div className="flex flex-col gap-1">
                       <label className="text-[11px] font-semibold text-slate-500">Models</label>
                       <select value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}
-                        disabled={selectedMachine !== "all" && modelOptions.length === 0}
-                        className="h-9 w-36 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 max-w-[10vw] disabled:opacity-50">
-                        <option value="all">
-                          {selectedMachine !== "all" && modelOptions.length === 0
-                            ? "No models on this machine"
-                            : "All Models"}
-                        </option>
+                        className="h-9 w-36 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 max-w-[10vw]">
+                        <option value="all">All Models</option>
                         {modelOptions.map((p) => <option key={p} value={p}>{p}</option>)}
                       </select>
                     </div>
@@ -549,7 +506,7 @@ const handleDownloadExcel = useCallback(async () => {
                       <thead className="sticky top-0 z-10 bg-gradient-to-r whitespace-nowrap from-indigo-600 via-blue-600 to-indigo-700">
                         <tr>
                           {[
-                            "Company","Plant","Product","Production Count","Machine","Model","Shift",
+                            "Company","Plant","Product","Production Count","Model","Shift",
                             "Operator","Date","Line Number","Line Name","Barcode Tag",
                             "Barcode Status","Barcode Date & Time","Error","QR details","Parameters",
                           ].map((h, i, arr) => (

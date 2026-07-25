@@ -55,7 +55,12 @@ const emptyForm = {
   template_id: "",
   template_ids: [],
   alertDays: DEFAULT_ALERT_DAYS,
+  defaultValue: "", // admin-set value for admin-only fields (has_expiry/frequency/renewal)
 };
+
+// Fields whose value the plant head never fills — the super admin sets it here
+// (stored as the field's default_value, then applied to every record).
+const ADMIN_VALUE_KEYS = ["has_expiry", "frequency", "reprocess_timeline"];
 
 const ComplianceFieldStudio = () => {
   const [searchParams] = useSearchParams();
@@ -123,6 +128,7 @@ const ComplianceFieldStudio = () => {
       template_id: field.template_id || "",
       template_ids: field.template_id ? [field.template_id] : [],
       alertDays: field.config?.alert_days_before || DEFAULT_ALERT_DAYS,
+      defaultValue: field.default_value ?? "",
     });
     setModal({ open: true, editing: field });
   };
@@ -138,6 +144,16 @@ const ComplianceFieldStudio = () => {
   // lets an admin change how many days before expiry the plant head is notified.
   const isExpiryField =
     (modal.editing?.field_key || form.field_key) === EXPIRY_FIELD_KEY;
+
+  // Admin-only fields expose a "Value" input so the super admin can set what the
+  // plant head can't (renewal frequency, renewal-before, has-expiry).
+  const isAdminValueField = ADMIN_VALUE_KEYS.includes(
+    modal.editing?.field_key || form.field_key,
+  );
+  const valueOptionChoices = form.optionsText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 
   const handleSave = (event) => {
     event.preventDefault();
@@ -188,6 +204,12 @@ const ComplianceFieldStudio = () => {
             ? Number(form.alertDays)
             : DEFAULT_ALERT_DAYS,
       };
+    }
+
+    // Admin-only fields: persist the value the super admin set (the plant head
+    // never fills these — the record inherits this value).
+    if (isAdminValueField) {
+      definition.default_value = form.defaultValue === "" ? null : form.defaultValue;
     }
 
     const done = () => setModal({ open: false, editing: null });
@@ -566,6 +588,49 @@ const ComplianceFieldStudio = () => {
                           assigned to each plant is notified in real time once a certificate
                           enters this window.
                         </p>
+                      </div>
+                    )}
+
+                    {isAdminValueField && (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+                        <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-800">
+                          <ShieldCheck aria-hidden="true" size={13} />
+                          Value on every form
+                        </p>
+                        <p className="mt-1 mb-2 text-[11px] leading-5 text-emerald-700">
+                          Plant heads don’t fill this field — set the value here and every
+                          compliance record inherits it. You can change it anytime.
+                        </p>
+                        {form.field_type === "checkbox" ? (
+                          <Toggle
+                            label={form.defaultValue === "true" ? "Yes — has an expiry date" : "No — never expires"}
+                            description="Whether records of this compliance capture an expiry date."
+                            checked={form.defaultValue === "true"}
+                            onChange={(value) => set("defaultValue", value ? "true" : "false")}
+                          />
+                        ) : form.field_type === "select" ? (
+                          <FieldLabel label="Selected value">
+                            <select
+                              className={inputStyles}
+                              value={form.defaultValue}
+                              onChange={(event) => set("defaultValue", event.target.value)}
+                            >
+                              <option value="">— not set —</option>
+                              {valueOptionChoices.map((choice) => (
+                                <option key={choice} value={choice}>{choice}</option>
+                              ))}
+                            </select>
+                          </FieldLabel>
+                        ) : (
+                          <FieldLabel label="Value">
+                            <input
+                              className={inputStyles}
+                              value={form.defaultValue}
+                              onChange={(event) => set("defaultValue", event.target.value)}
+                              placeholder="e.g. 30 days"
+                            />
+                          </FieldLabel>
+                        )}
                       </div>
                     )}
                   </FormSection>

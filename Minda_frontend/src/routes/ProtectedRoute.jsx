@@ -5,6 +5,7 @@ import {
   getUserPermissions,
   hasRouteAccess,
   isAdminUser,
+  isComplianceAdmin,
   isPlantAdmin,
   PLANT_ADMIN_ROUTES,
 } from "../utils/auth";
@@ -38,7 +39,12 @@ const ProtectedRoute = ({ user, isLoading, isFetching, children }) => {
     isPlantAdmin(user) &&
     PLANT_ADMIN_ROUTES.some((r) => currentPath === r || currentPath.startsWith(r + "/"));
 
-  const hasAccess = plantAdminAllowed || hasRouteAccess(permissions, currentPath);
+  // A compliance admin may open the whole compliance module.
+  const complianceAdminAllowed =
+    isComplianceAdmin(user) &&
+    (currentPath === "/compliance" || currentPath.startsWith("/compliance/"));
+
+  const hasAccess = plantAdminAllowed || complianceAdminAllowed || hasRouteAccess(permissions, currentPath);
 
   if (!hasAccess) {
     const redirectPath = getDefaultHomePath(user);

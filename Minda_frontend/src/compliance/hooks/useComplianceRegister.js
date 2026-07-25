@@ -40,16 +40,22 @@ export const useComplianceRegister = (filters = {}, options = {}) => {
     }
   };
 
+  // Surfaces both { message } errors and Yup { errors: [{ path, message }] }.
+  const errMsg = (e, fallback) =>
+    e?.response?.data?.message ||
+    e?.response?.data?.errors?.[0]?.message ||
+    fallback;
+
   const create = useMutation({
     mutationFn: (formData) => complianceApi.create(formData),
     onSuccess: (data) => { invalidate(); toast.success(data?.message || "Compliance created"); },
-    onError: (e) => toast.error(e?.response?.data?.message || "Failed to create compliance"),
+    onError: (e) => toast.error(errMsg(e, "Failed to create compliance")),
   });
 
   const update = useMutation({
     mutationFn: ({ id, formData }) => complianceApi.update(id, formData),
     onSuccess: (data) => { invalidate(); toast.success(data?.message || "Compliance updated"); },
-    onError: (e) => toast.error(e?.response?.data?.message || "Failed to update compliance"),
+    onError: (e) => toast.error(errMsg(e, "Failed to update compliance")),
   });
 
   const remove = useMutation({

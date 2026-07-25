@@ -14,6 +14,12 @@ const TEXTUAL_TYPES = new Set(["text", "textarea", "number", "email", "date"]);
 const HEADING_KEYS = ["compliance_name", "category_id"];
 // Descriptive fields rendered as read-only text (and hidden when empty).
 const READONLY_TEXT_KEYS = ["purpose"];
+// Admin-controlled at fill time: the has-expiry question, the renewal frequency,
+// and the renewal-before window. Only a super admin / compliance admin sees and
+// sets these; plant heads inherit them (expiry = yes, renewal = 30 days,
+// frequency = the sub-category's own frequency). Their values are still
+// submitted (or inherited server-side) so the record stores them.
+const ADMIN_ONLY_KEYS = ["has_expiry", "frequency", "reprocess_timeline"];
 
 // Renders the whole admin-configured form and produces a multipart FormData.
 // `fields` come from /form-config, `categories` feed the category dropdown,
@@ -27,6 +33,7 @@ const DynamicComplianceForm = ({
   disabled = false,
   submitting = false,
   submitLabel = "Save",
+  isPlantHead = false,
   onSubmit,
 }) => {
   // Seed from the record/prefill, then apply each field's default_value for
@@ -36,15 +43,38 @@ const DynamicComplianceForm = ({
     for (const f of fields) {
       const unset = v[f.field_key] === undefined || v[f.field_key] === null || v[f.field_key] === "";
       const hasDefault = f.default_value !== undefined && f.default_value !== null && f.default_value !== "";
-      // Text-like fields don't pre-fill — their default becomes a placeholder.
-      if (unset && hasDefault && !TEXTUAL_TYPES.has(f.field_type)) {
+      // Text-like fields don't pre-fill — their default becomes a placeholder —
+      // EXCEPT admin-controlled keys (renewal-before), which must carry their
+      // default value so it's stored even when hidden from the plant head.
+      const adopt = !TEXTUAL_TYPES.has(f.field_type) || ADMIN_ONLY_KEYS.includes(f.field_key);
+      if (unset && hasDefault && adopt) {
         v[f.field_key] = f.field_type === "checkbox" ? isTrue(f.default_value) : f.default_value;
       }
     }
     return v;
   });
-  const [files, setFiles] = useState({}); // field_key -> File
+  const [files, setFiles] = useState({}); // field_key -> File | File[] (new uploads)
   const [errors, setErrors] = useState({});
+
+  // Existing stored documents the user is KEEPING (edit / renew). Deleting one
+  // drops it here; this kept list is submitted as `existing_docs` so the server
+  // keeps exactly these and removes the rest. New uploads are ADDED alongside.
+  const [keptDocs, setKeptDocs] = useState(() => {
+    const m = {};
+    for (const f of fields) {
+      if (f.field_type !== "file") continue;
+      const docs =
+        f.field_key === FILE_FIELD_KEY && Array.isArray(existingRecord?.certificate_docs)
+          ? existingRecord.certificate_docs
+          : existingRecord?.[f.field_key]
+            ? [existingRecord[f.field_key]]
+            : [];
+      m[f.field_key] = [...docs];
+    }
+    return m;
+  });
+  const removeExisting = (key, url) =>
+    setKeptDocs((prev) => ({ ...prev, [key]: (prev[key] || []).filter((u) => u !== url) }));
 
   // "Does this compliance have an expiry date?" gates the expiry input. When the
   // sub-category has no such toggle, expiry always shows (previous behaviour).
@@ -53,9 +83,14 @@ const DynamicComplianceForm = ({
 
   const isEmpty = (v) => v === undefined || v === null || v === "";
   const isReadonlyText = (f) => READONLY_TEXT_KEYS.includes(f.field_key);
+  // Admin-only fields are suppressed from the plant-head form, but their values
+  // are still submitted (see handleSubmit) — so they are NOT treated as hidden
+  // for submission, only for rendering/validation.
+  const isAdminHidden = (f) => isPlantHead && ADMIN_ONLY_KEYS.includes(f.field_key);
   const isHidden = (f) =>
     (f.field_key === "expiry_date" && !expiryShown) ||
     HEADING_KEYS.includes(f.field_key) ||                       // shown as a heading instead
+    isAdminHidden(f) ||                                          // admin-only → hidden from plant head
     (isReadonlyText(f) && isEmpty(values[f.field_key]));        // no value -> don't show at all
 
   const handleChange = (key, val, isFile = false) => {
@@ -67,13 +102,17 @@ const DynamicComplianceForm = ({
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
+  const fileCount = (val) => (Array.isArray(val) ? val.length : val ? 1 : 0);
+  // Existing docs still count toward "required" — but only the ones being kept.
+  const existingFileCount = (f) => keptDocs[f.field_key]?.length || 0;
+
   const validate = () => {
     const next = {};
     for (const f of fields) {
       if (!f.is_required || isHidden(f)) continue; // hidden fields aren't required
       if (f.field_type === "file") {
-        // required file is satisfied by a new upload OR an already-stored file
-        const has = files[f.field_key] || existingRecord?.[f.field_key];
+        // required file is satisfied by new upload(s) OR already-stored file(s)
+        const has = fileCount(files[f.field_key]) > 0 || existingFileCount(f) > 0;
         if (!has) next[f.field_key] = `${f.label} is required`;
       } else {
         const v = values[f.field_key];
@@ -91,10 +130,16 @@ const DynamicComplianceForm = ({
     if (!validate()) return;
 
     const fd = new FormData();
-    // scalar / custom values
+    // scalar / custom values. Admin-only fields (has_expiry, reprocess_timeline)
+    // are hidden from the plant head but STILL submitted so the record stores
+    // their default/admin-set value — so they are not skipped here.
     for (const f of fields) {
       if (f.field_type === "file") continue;
-      if (isHidden(f) || isReadonlyText(f)) continue; // read-only text isn't re-submitted
+      const skipSubmit =
+        HEADING_KEYS.includes(f.field_key) ||
+        isReadonlyText(f) ||                                  // descriptive text isn't re-submitted
+        (f.field_key === "expiry_date" && !expiryShown);      // cleared explicitly below
+      if (skipSubmit) continue;
       let v = values[f.field_key];
       if (v === undefined || v === null || v === "") continue;
       if (Array.isArray(v)) v = v.join(", ");
@@ -104,10 +149,19 @@ const DynamicComplianceForm = ({
     // Non-expirable: explicitly clear any previously saved expiry date so the
     // record is treated as "never expires" rather than keeping a stale date.
     if (hasExpiryToggle && !expiryShown) fd.append("expiry_date", "");
-    // files (only certificate_doc is persisted server-side today)
-    Object.entries(files).forEach(([key, file]) => {
-      if (file) fd.append(key === FILE_FIELD_KEY ? FILE_FIELD_KEY : key, file);
+    // files — the certificate field can carry MANY files; append each under the
+    // same key so multer collects them as an array.
+    Object.entries(files).forEach(([key, val]) => {
+      const arr = Array.isArray(val) ? val : val ? [val] : [];
+      arr.forEach((file) => {
+        if (file) fd.append(key === FILE_FIELD_KEY ? FILE_FIELD_KEY : key, file);
+      });
     });
+    // On edit/renew, tell the server which already-stored certificate documents
+    // to KEEP. Anything not in this list is deleted; new uploads are appended.
+    if (existingRecord && fields.some((f) => f.field_type === "file" && f.field_key === FILE_FIELD_KEY)) {
+      fd.append("existing_docs", JSON.stringify(keptDocs[FILE_FIELD_KEY] || []));
+    }
     // hidden context
     Object.entries(hiddenValues).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== "") fd.append(k, v);
@@ -144,6 +198,8 @@ const DynamicComplianceForm = ({
               disabled={disabled}
               categories={categories}
               existingFileUrl={existingRecord?.[f.field_key]}
+              existingFiles={keptDocs[f.field_key]}
+              onRemoveExisting={(url) => removeExisting(f.field_key, url)}
             />
             {errors[f.field_key] && <p className="text-red-500 text-sm mt-1">{errors[f.field_key]}</p>}
           </div>

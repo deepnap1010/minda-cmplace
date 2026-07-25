@@ -1,8 +1,6 @@
-// Minda_backend/src/services/plcData.service.js
 import { PlcDataModel } from '../models/plcData.model.js'
 import { PlcProductModel } from '../models/plcProduct.model.js'
 import { MachineHistoryModel } from '../models/machineHistory.model.js'
-import { PlcMachineModel } from '../models/plcMachine.model.js'
 import { NotFoundError } from '../utils/errorHandler.js'
 import { Op, Sequelize } from 'sequelize'
 import { sequelize } from '../sequelize.js'
@@ -66,36 +64,6 @@ async function cachedAnalytics(name, paramObjects, fetchFn, ttlSeconds = ANALYTI
 // Optional: wipe all cached analytics (e.g. call after a bulk import).
 export async function clearPlcAnalyticsCache() {
   await cacheDelByPrefix(ANALYTICS_CACHE_PREFIX)
-}
-
-/**
- * device_id -> human machine name, from plc_machines.
- *
- * Keys are trimmed + lowercased, the same normalisation the product join uses,
- * because the same ID arrives with inconsistent casing/padding from different
- * agents. Returns a plain object so the caller can look up per row without
- * another query. Fail-soft: this powers a display column on a report the floor
- * polls, so a missing table (migration not run yet) must degrade to raw IDs
- * rather than take the report down.
- */
-async function loadMachineLabels() {
-  try {
-    // No `active` filter here on purpose. `active` decides whether a machine is
-    // OFFERED in the filter dropdown; it must not decide whether its name is
-    // shown. Filtering it here did the opposite of what marking a machine
-    // inactive is for: the row you deliberately labelled "unused / bad agent id"
-    // lost that label and reverted to the bare device_id in the report.
-    const rows = await PlcMachineModel.findAll()
-    const byId = {}
-    rows.forEach((m) => {
-      const id = m.device_id?.trim()?.toLowerCase()
-      const label = m.machine_label?.trim()
-      if (id && label) byId[id] = label
-    })
-    return byId
-  } catch {
-    return {}
-  }
 }
 
 /** Attach product name (from plc_products) to plc data by device_id = machine_name */
@@ -528,7 +496,7 @@ function mapRawToPlain(row) {
 // Helper: map a raw DB row → clean report object
 // (same field extraction that was previously in the controller)
 // ─────────────────────────────────────────────────────────────────────────────
-function mapRowToReport(json, machineLabels = {}) {
+function mapRowToReport(json) {
   // ── parameters ──
   let params = json.parameters || {}
   if (typeof params === 'string') {
@@ -594,14 +562,6 @@ function mapRowToReport(json, machineLabels = {}) {
       json.parameters?.operator ||
       null,
     Date: json.timestamp || null,
-    // The machine's human name. Falls back to the raw device_id so a machine
-    // nobody has named yet still identifies itself — a blank cell here would be
-    // worse than the ID it replaces.
-    MachineName:
-      (json.device_id && machineLabels[String(json.device_id).trim().toLowerCase()]) ||
-      json.device_id ||
-      null,
-    DeviceId: json.device_id ?? null,
     LineNumber: json.linenumber ?? null,
     LineName: json.parameters?.linename || json.parameters?.line_name || null,
     BarcodeTag:
@@ -777,8 +737,7 @@ const _computeReportCore = async (filters = {}) => {
   await attachProductToPlcData(deduped)
 
   // 5️⃣  Map to clean report objects
-  const machineLabels = await loadMachineLabels()
-  const mapped = deduped.map((r) => mapRowToReport(r, machineLabels))
+  const mapped = deduped.map((r) => mapRowToReport(r))
 
   // 6️⃣  Sort DESC — latest on top (for display)
   mapped.sort((a, b) => new Date(b.Date || b.timestamp) - new Date(a.Date || a.timestamp))
@@ -906,7 +865,7 @@ export const getPlcReportOptionsService = async () => {
   windowStart.setDate(windowStart.getDate() - REPORT_OPTIONS_WINDOW_DAYS)
   const recent = { timestamp: { [Op.gte]: windowStart } }
 
-  const [companies, plants, modelRows, part_nos, deviceRows, machineRows, pairRows] = await Promise.all([
+  const [companies, plants, modelRows, part_nos] = await Promise.all([
     PlcDataModel.findAll({
       attributes: [[Sequelize.fn('DISTINCT', Sequelize.col('company_name')), 'company_name']],
       where: recent,
@@ -932,78 +891,13 @@ export const getPlcReportOptionsService = async () => {
       attributes: [[Sequelize.fn('DISTINCT', Sequelize.col('part_no')), 'part_no']],
       raw: true,
     }),
-    // Machines that actually reported in the window — the same recency rule the
-    // other dropdowns use, so a decommissioned line stops cluttering the filter.
-    PlcDataModel.findAll({
-      attributes: [[Sequelize.fn('DISTINCT', Sequelize.col('device_id')), 'device_id']],
-      where: recent,
-      raw: true,
-    }),
-    // Their human names. Fail-soft: if plc_machines is missing the dropdown still
-    // lists every machine, just by ID — a filter that shows raw IDs is usable, a
-    // filter that fails to load is not.
-    PlcMachineModel.findAll({ raw: true }).catch(() => []),
-    // Which models each machine actually ran. Taken from plc_data — the same
-    // table the report queries — so the narrowed Models list can never offer a
-    // combination that returns no rows. Deriving it from plc_products instead
-    // would list models a machine is *configured* for but has never run.
-    sequelize.query(
-      `SELECT DISTINCT device_id, model
-         FROM plc_data
-        WHERE timestamp >= DATEADD(day, -${REPORT_OPTIONS_WINDOW_DAYS}, GETDATE())
-          AND device_id IS NOT NULL AND device_id <> ''
-          AND model IS NOT NULL AND model <> ''`,
-      { type: Sequelize.QueryTypes.SELECT },
-    ),
   ])
-
-  const labelById = {}
-  machineRows.forEach((m) => {
-    const id = m.device_id?.trim()?.toLowerCase()
-    const label = m.machine_label?.trim()
-    if (id && label) labelById[id] = label
-  })
-  // device_id -> the models that machine ran. Keys are lowercased, matching how
-  // the machine `value` is compared everywhere else, so a casing difference
-  // between agents cannot empty the Models list.
-  const modelsByMachine = {}
-  for (const r of pairRows) {
-    const id = String(r.device_id ?? '').trim().toLowerCase()
-    const md = String(r.model ?? '').trim()
-    if (!id || !md) continue
-    if (!modelsByMachine[id]) modelsByMachine[id] = []
-    if (!modelsByMachine[id].includes(md)) modelsByMachine[id].push(md)
-  }
-  Object.values(modelsByMachine).forEach((list) => list.sort((a, b) => a.localeCompare(b)))
-
-  // Machines explicitly switched off. Everything else that reported is offered —
-  // a machine never has to be registered to appear, so a new agent shows up in
-  // the filter on its own. This set is the ONLY way a device is suppressed, and
-  // it is opt-out: an empty plc_machines table hides nothing.
-  const hidden = new Set(
-    machineRows
-      .filter((m) => m.active === false || m.active === 0)
-      .map((m) => String(m.device_id ?? '').trim().toLowerCase())
-      .filter(Boolean),
-  )
-
-  const machines = deviceRows
-    .map((d) => d.device_id?.trim())
-    .filter(Boolean)
-    .filter((id) => !hidden.has(id.toLowerCase()))
-    // { value } is what the report API already accepts as `device_id`; { label }
-    // is only what the operator reads. Keeping them separate means renaming a
-    // machine never changes what the filter actually queries.
-    .map((id) => ({ value: id, label: labelById[id.toLowerCase()] || id }))
-    .sort((a, b) => a.label.localeCompare(b.label))
 
   return {
     companies: companies.map((c) => c.company_name).filter(Boolean),
     plants: plants.map((p) => p.plant_name).filter(Boolean),
     models: modelRows.map((m) => m.model).filter(Boolean),
     part_nos: part_nos.map((p) => p.part_no).filter(Boolean),
-    machines,
-    modelsByMachine,
   }
 }
 

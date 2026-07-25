@@ -1,4 +1,3 @@
-// Minda_backend/src/controller/plcData.controller.js
 import { StatusCodes } from 'http-status-codes'
 import { AsyncHandler } from '../utils/asyncHandler.js'
 import PDFDocument from 'pdfkit-table'
@@ -322,7 +321,6 @@ export const downloadPlcReportPdf = AsyncHandler(async (req, res) => {
       shift: String(row.Shift ?? '—'),
       operator: String(row.Operator ?? '—'),
       date: row.Date ? new Date(row.Date).toLocaleString('en-GB') : '—',
-      machine: String(row.MachineName ?? '—'),
       line_no: String(row.LineNumber ?? '—'),
       line_name: String(row.LineName ?? '—'),
       // Sanitize barcode tag by adding spaces around pipes to help with wrapping
@@ -343,7 +341,6 @@ export const downloadPlcReportPdf = AsyncHandler(async (req, res) => {
       { label: 'Shift', property: 'shift', width: 25 },
       { label: 'Operator', property: 'operator', width: 40 },
       { label: 'Date', property: 'date', width: 80 },
-      { label: 'Machine', property: 'machine', width: 60 },
       { label: 'Line No', property: 'line_no', width: 35 },
       { label: 'Line Name', property: 'line_name', width: 60 },
       { label: 'Barcode Tag', property: 'barcode_tag', width: 100 },
@@ -454,7 +451,6 @@ export const downloadPlcReportExcel = AsyncHandler(async (req, res) => {
       { header: 'Operator', key: 'Operator', width: 16 },
       { header: 'Date', key: 'Date', width: 22 },
       { header: 'Line Number', key: 'LineNumber', width: 14 },
-      { header: 'Machine', key: 'MachineName', width: 20 },
       { header: 'Line Name', key: 'LineName', width: 16 },
       { header: 'Barcode Tag', key: 'BarcodeTag', width: 16 },
       { header: 'Barcode Status', key: 'BarcodeStatus', width: 16 },
@@ -497,7 +493,6 @@ export const downloadPlcReportExcel = AsyncHandler(async (req, res) => {
         Operator: row.Operator ?? '—',
         Date: row.Date ? new Date(row.Date).toLocaleString('en-GB') : '—',
         LineNumber: row.LineNumber ?? '—',
-        MachineName: row.MachineName ?? '—',
         LineName: row.LineName ?? '—',
         BarcodeTag: row.BarcodeTag ?? '—',
         BarcodeStatus: row.BarcodeStatus ?? '—',

@@ -3,10 +3,10 @@ import { StatusCodes } from "http-status-codes";
 import {
     createCategoryService,
     deleteCategoryService,
+    categoryDeletionImpact,
     listCategoriesService,
     updateCategoryService,
     findCategoryByName,
-    countComplianceInCategory,
 } from "../services/complianceCategory.service.js";
 import { AsyncHandler } from "../../utils/asyncHandler.js";
 import { BadRequestError, NotFoundError } from "../../utils/errorHandler.js";
@@ -29,12 +29,26 @@ export const updateComplianceCategory = AsyncHandler(async (req, res) => {
     res.status(StatusCodes.OK).json({ message: "Compliance category updated", data: result });
 });
 
+// GET /category/:id/impact → { subCategories, records } for the delete dialog
+export const getComplianceCategoryImpact = AsyncHandler(async (req, res) => {
+    const data = await categoryDeletionImpact(req.params.id);
+    res.status(StatusCodes.OK).json({ message: "Category impact fetched", data });
+});
+
+// DELETE /category/delete/:id[?force=true]
+// Cascades sub-categories, fields and requirements. Blocks on filled records
+// unless force=true (the UI asks for an explicit acknowledgement first).
 export const deleteComplianceCategory = AsyncHandler(async (req, res) => {
-    const linked = await countComplianceInCategory(req.params.id);
-    if (linked > 0) {
-        throw new BadRequestError(`Cannot delete: ${linked} compliance item(s) still use this category`, "deleteComplianceCategory()");
+    const force = req.query.force === "true";
+    const result = await deleteCategoryService(req.params.id, { force });
+    if (result?.notFound) throw new NotFoundError("Compliance category not found", "deleteComplianceCategory()");
+    if (result?.blocked) {
+        throw new BadRequestError(
+            `This category has ${result.records} filled plant record(s). Confirm force-delete to remove them too.`,
+            "deleteComplianceCategory()"
+        );
     }
-    const result = await deleteCategoryService(req.params.id);
-    if (!result) throw new NotFoundError("Compliance category not found", "deleteComplianceCategory()");
-    res.status(StatusCodes.OK).json({ message: "Compliance category deleted", data: result });
+    const parts = [`${result.subCategories} sub-categor${result.subCategories === 1 ? "y" : "ies"} removed`];
+    if (result.records) parts.push(`${result.records} record(s) removed`);
+    res.status(StatusCodes.OK).json({ message: `Category deleted — ${parts.join(", ")}`, data: result });
 });

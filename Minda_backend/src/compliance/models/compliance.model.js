@@ -35,7 +35,9 @@ export const ComplianceModel = sequelize.define(
         department: { type: DataTypes.STRING(255), allowNull: true },
         designation: { type: DataTypes.STRING(255), allowNull: true },
 
-        certificate_doc: { type: DataTypes.STRING(1000), allowNull: true },
+        // Stores a JSON array of file URLs (multiple certificates/documents).
+        // Legacy rows may hold a single plain URL string — readers normalise both.
+        certificate_doc: { type: DataTypes.TEXT, allowNull: true },
         remark: { type: DataTypes.TEXT, allowNull: true },
 
         // Admin-defined custom field values, keyed by field_key. NVARCHAR(MAX).

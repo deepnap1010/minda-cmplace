@@ -17,10 +17,6 @@ import AssignWorkflowModal from "../Components/modal/addModal/AssignWorkflowModa
 import Select from "react-select";
 import { useReleaseGroup } from "../hooks/Template Hooks/useReleaseGroup";
 import Pagination from "../Components/Pagination/Pagination";
-import SapAutoSuggest, {
-  FILL_FROM_OPTIONS,
-  fillFromLabel,
-} from "../Components/SapAutoSuggest/SapAutoSuggest";
 
 const FIELD_TYPES = [
   { label: "Text Input", value: "TEXT" },
@@ -59,7 +55,6 @@ export default function TemplateMaster() {
 
   const [newFieldName, setNewFieldName] = useState("");
   const [newFieldType, setNewFieldType] = useState("TEXT");
-  const [newFillFrom, setNewFillFrom] = useState(""); // "" | SAP_EMPLOYEE | SAP_MATERIAL | SAP_PLANT
   const [newIsMandatory, setNewIsMandatory] = useState(false);
   const [newDropdownOptions, setNewDropdownOptions] = useState("");
   const [draftFields, setDraftFields] = useState([]);
@@ -74,7 +69,6 @@ export default function TemplateMaster() {
   const [editFieldType, setEditFieldType] = useState("TEXT");
   const [editIsMandatory, setEditIsMandatory] = useState(false);
   const [editDropdownOptions, setEditDropdownOptions] = useState("");
-  const [editFillFrom, setEditFillFrom] = useState("");
   const [editingFieldId, setEditingFieldId] = useState("");
 
   // pagination
@@ -158,16 +152,6 @@ export default function TemplateMaster() {
       "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none";
 
     const input = (() => {
-      // SAP-backed field -> live autosuggest from local SAP cache
-      if (f?.fill_from) {
-        return (
-          <SapAutoSuggest
-            source={f.fill_from}
-            value={previewValues[key] ?? ""}
-            onChange={(val) => setPreviewValue(key, val)}
-          />
-        );
-      }
       switch (f.field_type) {
         case "NUMBER":
           return (
@@ -343,16 +327,6 @@ export default function TemplateMaster() {
       "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none";
 
     const input = (() => {
-      // SAP-backed field -> live autosuggest from local SAP cache
-      if (f?.fill_from) {
-        return (
-          <SapAutoSuggest
-            source={f.fill_from}
-            value={draftPreviewValues[key] ?? ""}
-            onChange={(val) => setDraftPreviewValue(key, val)}
-          />
-        );
-      }
       switch (f.field_type) {
         case "NUMBER":
           return (
@@ -608,7 +582,6 @@ export default function TemplateMaster() {
       }
     }
     setEditDropdownOptions(opts);
-    setEditFillFrom(field.fill_from || "");
   };
 
   const cancelEditField = () => {
@@ -618,7 +591,6 @@ export default function TemplateMaster() {
     setEditFieldType("TEXT");
     setEditIsMandatory(false);
     setEditDropdownOptions("");
-    setEditFillFrom("");
   };
 
   const handleAddFieldInEdit = async (e) => {
@@ -650,7 +622,6 @@ export default function TemplateMaster() {
           newFieldType === "DROPDOWN" || newFieldType === "RADIO"
             ? dropdownOpts
             : undefined,
-        fill_from: newFillFrom || null,
       },
     });
 
@@ -659,7 +630,6 @@ export default function TemplateMaster() {
     setNewFieldType("TEXT");
     setNewIsMandatory(false);
     setNewDropdownOptions("");
-    setNewFillFrom("");
     setNewTypeField("User");
     setEditTypeField("User");
     setParentFieldId(null);
@@ -692,7 +662,6 @@ export default function TemplateMaster() {
           editFieldType === "DROPDOWN" || editFieldType === "RADIO"
             ? dropdownOpts
             : undefined,
-        fill_from: editFillFrom || null,
       },
     });
     setApprovalId(null);
@@ -740,7 +709,6 @@ export default function TemplateMaster() {
       group_id: approval_id,
       is_mandatory: Boolean(newIsMandatory),
       dropdown_options: dropdownOpts,
-      fill_from: newFillFrom || null,
       children: [],
     };
 
@@ -817,7 +785,6 @@ export default function TemplateMaster() {
           is_mandatory: f.is_mandatory,
           sort_order: i,
           parent_id: parentId,
-          fill_from: f.fill_from || null,
         };
         if (
           (f.field_type === "DROPDOWN" || f.field_type === "RADIO") &&
@@ -1247,25 +1214,6 @@ export default function TemplateMaster() {
                             ))}
                           </select>
                         </div>
-                        <div className="sm:col-span-1">
-                          <label className="block text-xs font-medium text-gray-600">
-                            Fill From (SAP)
-                          </label>
-                          <select
-                            value={newFillFrom}
-                            onChange={(e) => setNewFillFrom(e.target.value)}
-                            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                          >
-                            {FILL_FROM_OPTIONS.map((o) => (
-                              <option key={o.value} value={o.value}>
-                                {o.label}
-                              </option>
-                            ))}
-                          </select>
-                          <p className="mt-1 text-[11px] text-gray-500">
-                            SAP master se autosuggest — Employee / Material / Plant
-                          </p>
-                        </div>
 
                         {(newFieldType === "DROPDOWN" ||
                           newFieldType === "RADIO") && (
@@ -1399,17 +1347,11 @@ export default function TemplateMaster() {
                                     {f?.is_mandatory ? "Yes" : "No"}
                                   </td>
                                   <td className="px-3 py-2 text-sm text-gray-700">
-                                    {f?.fill_from ? (
-                                      <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                                        {fillFromLabel(f.fill_from)}
-                                      </span>
-                                    ) : f?.type === "Approval" ? (
-                                      getAllReleaseGroup?.data?.find(
-                                        (g) => g?._id === f?.group_id,
-                                      )?.group_name || "—"
-                                    ) : (
-                                      f?.type || "—"
-                                    )}
+                                    {f?.type === "Approval"
+                                      ? getAllReleaseGroup?.data?.find(
+                                          (g) => g?._id === f?.group_id,
+                                        )?.group_name || "—"
+                                      : f?.type || "—"}
                                   </td>
                                   <td className="px-3 py-2 text-right">
                                     <button
@@ -1659,26 +1601,6 @@ export default function TemplateMaster() {
                             ))}
                           </select>
                         </div>
-                        <div className="sm:col-span-1">
-                          <label className="block text-xs font-medium text-gray-600">
-                            Fill From (SAP)
-                          </label>
-                          <select
-                            value={editingFieldId ? editFillFrom : newFillFrom}
-                            onChange={(e) =>
-                              editingFieldId
-                                ? setEditFillFrom(e.target.value)
-                                : setNewFillFrom(e.target.value)
-                            }
-                            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                          >
-                            {FILL_FROM_OPTIONS.map((o) => (
-                              <option key={o.value} value={o.value}>
-                                {o.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
 
                         <div className="w-full max-w-sm space-y-4">
                           <div>
@@ -1871,11 +1793,7 @@ export default function TemplateMaster() {
                                     {f.is_mandatory ? "Yes" : "No"}
                                   </td>
                                   <td className="px-3 py-2 text-sm text-gray-700">
-                                    {f?.fill_from ? (
-                                      <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                                        {fillFromLabel(f.fill_from)}
-                                      </span>
-                                    ) : f.type === "Approval" ? (
+                                    {f.type === "Approval" ? (
                                       <p>{f?.groupDetail?.group_name}</p>
                                     ) : (
                                       f?.type

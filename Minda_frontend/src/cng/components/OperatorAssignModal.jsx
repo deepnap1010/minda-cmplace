@@ -39,15 +39,6 @@ import {
 //              revokes it. Their role is never edited.
 // Shift comes from the employee's profile, a machine's stage/line from the
 // machine registry — this screen stores neither, so nothing here can go stale.
-// Line names are compared case-insensitively and trimmed. The registry has been
-// filled by different people over time, so the SAME line exists as "Line 1" on
-// the pipes and "LINE 1" on the machines. SQL Server's default collation is
-// case-insensitive, so the server matched them and these JS comparisons did not —
-// the mismatch showed up as a station with no machines, a blade banner that
-// vanished, or a queue that filtered everything out, with nothing explaining why.
-const sameLine = (a, b) =>
-  String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
-
 export default function OperatorAssignModal({ onClose }) {
   const assignQ = useCngOperatorAssignments();
   const machinesQ = useCngMachines();
@@ -83,7 +74,7 @@ export default function OperatorAssignModal({ onClose }) {
   // Unscoped operators can be planned anywhere, so they get every line to choose.
   const lineChoices = scoped ? myLineNames : lines.map((l) => l.name);
   const activeLine = line || lineChoices[0] || "";
-  const machinesOnLine = machines.filter((m) => !m.line || sameLine(m.line, activeLine));
+  const machinesOnLine = machines.filter((m) => !m.line || m.line === activeLine);
   const elsewhere = myMachines.filter((a) => !machinesOnLine.find((m) => m.id === a.machineId));
 
   const pickOperator = (id) => {

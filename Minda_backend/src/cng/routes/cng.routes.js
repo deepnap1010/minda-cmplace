@@ -55,7 +55,6 @@ import {
   getChecklistTemplates,
   setChecklistTemplate,
   resetChecklistTemplate,
-  assignChecklistForm,
 } from '../controllers/checklist.controller.js'
 
 // Authenticated CNG read routes. Mounted in src/routes.js under
@@ -90,7 +89,6 @@ router.get('/blade/checksheet', exportBladeChecksheet)
 // Admin-editable shift-start validation forms (the operator modal renders these).
 router.get('/checklist-template', getChecklistTemplates)
 router.put('/checklist-template', setChecklistTemplate)
-router.put('/checklist-template/assign', assignChecklistForm)
 router.delete('/checklist-template/:stageNo', resetChecklistTemplate)
 router.get('/shift/current', getCurrentShift)
 // Set the plant's shift timings from inside CNG (admin only) — writes the same

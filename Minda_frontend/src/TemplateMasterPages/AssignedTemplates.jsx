@@ -19,7 +19,6 @@ import { useLogin } from "../hooks/useLogin";
 import Select from "react-select";
 import Pagination from "../Components/Pagination/Pagination";
 import SearchableSelect from "../Components/SearchableDropDown/SearchableDropdown";
-import SapAutoSuggest from "../Components/SapAutoSuggest/SapAutoSuggest";
 
 const FIELD_TYPES = {
   TEXT: "Text Input",
@@ -459,34 +458,12 @@ export default function AssignedTemplates() {
     }
   };
 
-  // The plant the operator picked at the top of the form, as its plant_code —
-  // this is what scopes SAP material suggestions. The server enforces the same
-  // restriction independently; this only narrows within what they may see.
-  const selectedPlantCode = useMemo(() => {
-    const opts = selectedTemplate?.plant_option || [];
-    const found = opts.find((p) => p?._id === User_plant_id);
-    return found?.plant_code || null;
-  }, [selectedTemplate, User_plant_id]);
-
   const renderPreviewInput = (f, readOnly = false) => {
     const key = f?._id || f?.field_name;
     const isHod = f?.type === "HOD";
     const isApproval = f?.type === "Approval";
     const isReadOnly = readOnly || isHod || isApproval;
     const commonClass = `mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none ${isReadOnly ? "bg-gray-100 cursor-not-allowed" : ""}`;
-
-    // SAP-backed field -> autosuggest from local SAP cache (works VPN down too)
-    if (f?.fill_from) {
-      return (
-        <SapAutoSuggest
-          source={f.fill_from}
-          value={formik.values[key] ?? ""}
-          disabled={isReadOnly}
-          plant={f.fill_from === "SAP_MATERIAL" ? selectedPlantCode : undefined}
-          onChange={(val) => formik.setFieldValue(key, val)}
-        />
-      );
-    }
 
     switch (f.field_type) {
       case "NUMBER":
@@ -1104,5 +1081,3 @@ export default function AssignedTemplates() {
     </div>
   );
 }
-
-

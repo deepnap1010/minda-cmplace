@@ -36,7 +36,9 @@ export const complianceApi = {
   categories: () => axiosHandler.get(`${BASE}/categories`).then((r) => r.data?.data),
   createCategory: (data) => axiosHandler.post(`${BASE}/category/create`, data).then((r) => r.data),
   updateCategory: (id, data) => axiosHandler.put(`${BASE}/category/update/${id}`, data).then((r) => r.data),
-  deleteCategory: (id) => axiosHandler.delete(`${BASE}/category/delete/${id}`).then((r) => r.data),
+  categoryImpact: (id) => axiosHandler.get(`${BASE}/category/${id}/impact`).then((r) => r.data?.data),
+  deleteCategory: (id, force = false) =>
+    axiosHandler.delete(`${BASE}/category/delete/${id}${force ? "?force=true" : ""}`).then((r) => r.data),
 
   // ---- form-builder fields ----
   fields: (params) => axiosHandler.get(`${BASE}/fields`, { params }).then((r) => r.data?.data),
