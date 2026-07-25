@@ -15,6 +15,7 @@ import {
   CngBladeChangeModel,
   CngOperatorLineModel,
   CngSettingModel,
+  CngReasonModel,
 } from '../models/index.js'
 import { UserModel } from '../../models/user.modal.js'
 import { RoleModel } from '../../models/role.modal.js'
@@ -38,6 +39,7 @@ import { getCngWriteDisabledMessage, isCngWriteEnabled } from '../writeGuard.js'
 import { isMetricStage, applyPipeMetrics } from '../pipeMetrics.js'
 import { operatorStages } from '../operatorScope.js'
 import { operatorLines, canSeeLine, canWriteLine, linesLabel, LINE_ALL } from '../lineScope.js'
+import { isSetupError, setupMessage } from '../setupErrors.js'
 
 /* ----------------------------- mappers ----------------------------- */
 // DB row -> the shape the frontend consumes.
@@ -202,23 +204,71 @@ export const getCylinderTrace = async (pipeId) => {
     order: [['stage_no', 'ASC']],
   })
   const stageData = {}
+  // What actually HAPPENED at each stage, alongside the measurements. The UI was
+  // deriving a stage's state from the cylinder's overall status and current
+  // stage, which can show that a pipe failed but never where or why — and the
+  // rejection reason sat inside `values` under a `__reason` key the UI filters
+  // out, so the one thing a rejected pipe is opened to find was the one thing
+  // hidden. Sent as its own field rather than left for the caller to dig out.
+  const stageMeta = {}
   for (const r of records) {
     if (r.values) stageData[r.stage_no] = r.values // {Label: [value, unit, [min,max]?]}
+    stageMeta[r.stage_no] = {
+      status: r.status ?? null,
+      machineId: r.machine_id ?? null,
+      operator: r.operator_name || r.operator_id || null,
+      startedAt: r.started_at ?? null,
+      completedAt: r.completed_at ?? null,
+      // Only a failed stage carries one; anything else would be stale text from
+      // a rejection that was later reworked.
+      reason: r.status === 'fail' ? r.values?.__reason?.[0] || 'Rejected' : null,
+    }
   }
-  return { cylinder: mapCylinder(cyl), stageData }
+  return { cylinder: mapCylinder(cyl), stageData, stageMeta }
 }
 
 /* ---------------------------- line scope ---------------------------- */
 // The lines this user may see, resolved once per request. lineScope.js owns the
 // rule; this is just the DB read that feeds it. Returns 'all' | string[].
+// A read against a table that a migration creates must never be the reason a
+// page fails. These tables are created by `npm run cng:*-setup`, so between
+// deploying code and running it they do not exist — and every one of these reads
+// sits on a path the floor uses. `fallback` is always the pre-feature behaviour.
+// Writes are the mirror image of softRead: they must NOT swallow the failure —
+// an admin who is told "saved" when nothing was stored will walk away believing
+// the floor is configured. But the driver's own wording is useless to them, so
+// translate it into the command that fixes it and let it fail loudly.
+const guardSetup = async (fn, where) => {
+  try {
+    return await fn()
+  } catch (e) {
+    if (isSetupError(e)) throw new BadRequestError(setupMessage(e), where)
+    throw e
+  }
+}
+
+const softRead = async (fn, fallback) => {
+  try {
+    return await fn()
+  } catch {
+    return fallback
+  }
+}
+
 export const userLines = async (user) => {
   if (!user || user.is_admin) return LINE_ALL
   const uId = user.user_id
   if (!uId) return LINE_ALL
-  const rows = await CngOperatorLineModel.findAll({
-    where: { user_id: uId },
-    attributes: ['line'],
-  })
+  // Fail-soft, and this one mattered most: a super admin returns LINE_ALL above
+  // without ever touching cng_operator_line, so a missing table broke the CNG
+  // module for EVERYONE EXCEPT the super admin — who therefore could not see it.
+  // No table means nobody is scoped, which is exactly how the module behaved
+  // before line scoping existed.
+  const rows = await softRead(
+    () => CngOperatorLineModel.findAll({ where: { user_id: uId }, attributes: ['line'] }),
+    null,
+  )
+  if (rows === null) return LINE_ALL
   return operatorLines(user, rows.map((r) => r.line))
 }
 
@@ -908,8 +958,24 @@ const serialFromNum = (n, prefix) => `${prefix}${n}`
 
 // The model registry rows — exactly what the plant admin has defined. No
 // auto-seeding: an empty registry stays empty (models are managed via the panel).
-const loadModels = async () =>
-  CngSerialConfigModel.findAll({ order: [['created_at', 'ASC']] })
+// The model registry powers the cut form's Model dropdown, so this read must
+// survive `material_sizes` not being added yet. That column arrives via an
+// ALTER TABLE (add-material-sizes-column.js) rather than a table create, and a
+// missing COLUMN fails the whole SELECT — which would have emptied the Model
+// dropdown and made cutting impossible. Retry without it; every model then falls
+// back to the plant-wide material sizes, exactly as before the column existed.
+const MODEL_COLS_WITHOUT_SIZES = ['_id', 'model', 'prefix', 'next_number', 'line', 'limits']
+
+const loadModels = async () => {
+  try {
+    return await CngSerialConfigModel.findAll({ order: [['created_at', 'ASC']] })
+  } catch {
+    return CngSerialConfigModel.findAll({
+      attributes: MODEL_COLS_WITHOUT_SIZES,
+      order: [['created_at', 'ASC']],
+    })
+  }
+}
 
 // Prefix for a model — from its registry row, else the built-in default, else 'V'.
 // A registry row WINS even when its prefix is blank: '' is a deliberate "this
@@ -2578,7 +2644,7 @@ const bladeLineNames = async () => {
   const [lines, cylLines, logLines] = await Promise.all([
     CngLineModel.findAll({ attributes: ['name'] }),
     CngCylinderModel.findAll({ attributes: ['line'], group: ['line'] }),
-    CngBladeChangeModel.findAll({ attributes: ['line'], group: ['line'] }),
+    softRead(() => CngBladeChangeModel.findAll({ attributes: ['line'], group: ['line'] }), []),
   ])
   const names = new Set()
   for (const r of lines) if (r.name) names.add(r.name)
@@ -2599,10 +2665,12 @@ const cutsOnLineSince = async (line, since) => {
 // Blade status for one line: cuts on the current blade, whether a change is due,
 // and who changed it last.
 const bladeStatusForLine = async (line) => {
-  const last = await CngBladeChangeModel.findOne({
-    where: { line },
-    order: [['changed_at', 'DESC']],
-  })
+  // No blade log yet (table not created) reads as "no change recorded", which is
+  // the honest answer and keeps the cutting form working.
+  const last = await softRead(
+    () => CngBladeChangeModel.findOne({ where: { line }, order: [['changed_at', 'DESC']] }),
+    null,
+  )
   const cutsSinceChange = await cutsOnLineSince(line, last?.changed_at || null)
   return {
     line,
@@ -2642,10 +2710,10 @@ export const logBladeChange = async ({ line = '', note = '', operatorId = '', op
   const ln = String(line || '').trim()
   if (!ln) throw new BadRequestError('line is required', 'logBladeChange()')
   const now = new Date()
-  const last = await CngBladeChangeModel.findOne({
-    where: { line: ln },
-    order: [['changed_at', 'DESC']],
-  })
+  const last = await guardSetup(
+    () => CngBladeChangeModel.findOne({ where: { line: ln }, order: [['changed_at', 'DESC']] }),
+    'logBladeChange()',
+  )
   const cutsOnBlade = await cutsOnLineSince(ln, last?.changed_at || null)
   const totalCuts = await CngCylinderModel.count({ where: { line: ln } })
   await CngBladeChangeModel.create({
@@ -2674,11 +2742,10 @@ export const listBladeChanges = async ({ line = '' } = {}, currentUser = null) =
   if (scope !== LINE_ALL) {
     where.line = ln && canWriteLine(scope, ln) ? ln : { [Op.in]: scope }
   }
-  const rows = await CngBladeChangeModel.findAll({
-    where,
-    order: [['changed_at', 'DESC']],
-    limit: 5000,
-  })
+  const rows = await softRead(
+    () => CngBladeChangeModel.findAll({ where, order: [['changed_at', 'DESC']], limit: 5000 }),
+    [],
+  )
   return {
     data: rows.map((r) => ({
       line: r.line,
@@ -2947,7 +3014,7 @@ export const setPlantShifts = async (currentUser, shifts, wantedPlantId = '') =>
 
 export const listOperatorLinesService = async () => {
   const [rows, users] = await Promise.all([
-    CngOperatorLineModel.findAll({ order: [['created_at', 'ASC']] }),
+    softRead(() => CngOperatorLineModel.findAll({ order: [['created_at', 'ASC']] }), []),
     UserModel.findAll({
       attributes: ['user_id', 'full_name', 'shift', 'is_admin'],
       include: [{ model: RoleModel, as: 'userRole', required: false }],
@@ -2989,12 +3056,14 @@ export const saveOperatorLineService = async ({ userId, line, byUser = '' } = {}
       'saveOperatorLine()',
     )
 
-  const [row, created] = await CngOperatorLineModel.findOrCreate({
-    where: { user_id: uId, line: ln },
-    defaults: { user_id: uId, line: ln, user_name: user.full_name || null, by_user: byUser || null },
-  })
-  if (!created) await row.update({ user_name: user.full_name || null, by_user: byUser || null })
-  return { saved: true, created, userId: uId, line: ln }
+  return guardSetup(async () => {
+    const [row, created] = await CngOperatorLineModel.findOrCreate({
+      where: { user_id: uId, line: ln },
+      defaults: { user_id: uId, line: ln, user_name: user.full_name || null, by_user: byUser || null },
+    })
+    if (!created) await row.update({ user_name: user.full_name || null, by_user: byUser || null })
+    return { saved: true, created, userId: uId, line: ln }
+  }, 'saveOperatorLine()')
 }
 
 export const deleteOperatorLineService = async ({ userId, line } = {}) => {
@@ -3002,7 +3071,10 @@ export const deleteOperatorLineService = async ({ userId, line } = {}) => {
   const uId = String(userId || '').trim()
   const ln = String(line || '').trim()
   if (!uId || !ln) throw new BadRequestError('userId and line are required', 'deleteOperatorLine()')
-  const n = await CngOperatorLineModel.destroy({ where: { user_id: uId, line: ln } })
+  const n = await guardSetup(
+    () => CngOperatorLineModel.destroy({ where: { user_id: uId, line: ln } }),
+    'deleteOperatorLine()',
+  )
   return { removed: n > 0 }
 }
 
@@ -3043,14 +3115,117 @@ export const setCngPlantId = async (currentUser, plantId = '') => {
   const target = allowed.find((p) => p.plantId === want)
   if (!target)
     throw new BadRequestError('You are not allowed to set that plant as the CNG plant.', 'setCngPlantId()')
-  const [row, created] = await CngSettingModel.findOrCreate({
-    where: { key: CNG_PLANT_KEY },
-    defaults: { key: CNG_PLANT_KEY, value: want, updated_by: currentUser?.user_id || null },
-  })
-  if (!created) {
-    row.value = want
-    row.updated_by = currentUser?.user_id || null
-    await row.save()
+  return guardSetup(async () => {
+    const [row, created] = await CngSettingModel.findOrCreate({
+      where: { key: CNG_PLANT_KEY },
+      defaults: { key: CNG_PLANT_KEY, value: want, updated_by: currentUser?.user_id || null },
+    })
+    if (!created) {
+      row.value = want
+      row.updated_by = currentUser?.user_id || null
+      await row.save()
+    }
+    return { plantId: want, plantName: target.plantName, companyName: target.companyName }
+  }, 'setCngPlantId()')
+}
+
+
+/* ------------------------ pause / reject reasons ------------------------ */
+// The list the operator picks from. Managed by the admin so rejections stay
+// countable — see cngReason.model.js for why free text was the wrong shape.
+
+// What ships in the box, used when nobody has configured a list. Not written to
+// the table: an empty table means "use these", so the feature needs no seeding
+// and an admin who deletes everything gets sensible options back rather than an
+// empty dropdown that blocks a rejection.
+const DEFAULT_REASONS = {
+  reject: [
+    'Length out of spec',
+    'Thickness out of spec',
+    'Surface crack',
+    'Bad cut / burr',
+    'Diameter out of spec',
+    'Material defect',
+  ],
+  pause: ['Machine breakdown', 'Tool / blade change', 'Material not available', 'Shift end', 'Power failure'],
+}
+
+const normKind = (k) => (String(k || '').trim().toLowerCase() === 'pause' ? 'pause' : 'reject')
+
+// Reasons for one kind at one stage: the stage's own reasons plus the global
+// ones. Fail-soft — this sits on the operator's reject path, and a missing table
+// must not stop them recording a bad pipe.
+export const listReasonsService = async ({ kind = 'reject', stageNo = null } = {}) => {
+  const k = normKind(kind)
+  const sNo = Number(stageNo)
+  const rows = await softRead(
+    () => CngReasonModel.findAll({ where: { kind: k, active: true }, order: [['sort_order', 'ASC'], ['created_at', 'ASC']] }),
+    null,
+  )
+  if (rows === null || !rows.length) return { kind: k, reasons: DEFAULT_REASONS[k] || [], isDefault: true }
+
+  const applies = rows.filter(
+    (r) => r.stage_no == null || !Number.isFinite(sNo) || Number(r.stage_no) === sNo,
+  )
+  const list = applies.map((r) => r.text)
+  // A stage whose only reasons were scoped elsewhere would otherwise get an empty
+  // dropdown, which blocks the rejection entirely.
+  return list.length
+    ? { kind: k, reasons: list, isDefault: false }
+    : { kind: k, reasons: DEFAULT_REASONS[k] || [], isDefault: true }
+}
+
+// Everything, for the admin panel — including inactive rows, which the operator
+// list hides but the admin still needs to see to switch back on.
+export const listAllReasonsService = async () => {
+  const rows = await softRead(
+    () => CngReasonModel.findAll({ order: [['kind', 'ASC'], ['sort_order', 'ASC'], ['created_at', 'ASC']] }),
+    [],
+  )
+  return {
+    reasons: rows.map((r) => ({
+      id: String(r._id),
+      kind: r.kind,
+      text: r.text,
+      stageNo: r.stage_no ?? null,
+      active: !!r.active,
+      sortOrder: r.sort_order ?? 0,
+    })),
+    defaults: DEFAULT_REASONS,
   }
-  return { plantId: want, plantName: target.plantName, companyName: target.companyName }
+}
+
+export const saveReasonService = async ({ id = '', kind, text, stageNo = null, active = true, sortOrder = 0, byUser = '' } = {}) => {
+  if (!isCngWriteEnabled()) return writeDisabledResult({ id: id || null })
+  const k = normKind(kind)
+  const t = String(text || '').trim().replace(/\s+/g, ' ')
+  if (!t) throw new BadRequestError('A reason needs some text.', 'saveReason()')
+  if (t.length > 160) throw new BadRequestError('That reason is too long (160 characters max).', 'saveReason()')
+  const sNo = stageNo == null || String(stageNo).trim() === '' ? null : Number(stageNo)
+  if (sNo != null && (!Number.isFinite(sNo) || sNo < 1))
+    throw new BadRequestError('stageNo must be a stage number, or blank for every stage.', 'saveReason()')
+
+  return guardSetup(async () => {
+    if (id) {
+      const row = await CngReasonModel.findByPk(id)
+      if (!row) throw new NotFoundError('That reason no longer exists.', 'saveReason()')
+      await row.update({ kind: k, text: t, stage_no: sNo, active: !!active, sort_order: Number(sortOrder) || 0, updated_by: byUser || null })
+      return { id: String(row._id), kind: k, text: t, stageNo: sNo, active: !!active }
+    }
+    const row = await CngReasonModel.create({
+      kind: k,
+      text: t,
+      stage_no: sNo,
+      active: !!active,
+      sort_order: Number(sortOrder) || 0,
+      updated_by: byUser || null,
+    })
+    return { id: String(row._id), kind: k, text: t, stageNo: sNo, active: !!active }
+  }, 'saveReason()')
+}
+
+export const deleteReasonService = async (id) => {
+  if (!isCngWriteEnabled()) return writeDisabledResult({ id: id || null })
+  const n = await guardSetup(() => CngReasonModel.destroy({ where: { _id: String(id || '').trim() } }), 'deleteReason()')
+  return { removed: n > 0 }
 }

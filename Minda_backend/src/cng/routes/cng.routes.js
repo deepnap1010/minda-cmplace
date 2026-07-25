@@ -43,10 +43,15 @@ import {
   getCurrentShift,
   setShiftConfig,
   setCngPlant,
+  getReasons,
+  getAllReasons,
+  setReason,
+  deleteReason,
   getOperatorLines,
   setOperatorLine,
   deleteOperatorLine,
 } from '../controllers/cng.controller.js'
+import { getHistoryReport } from '../controllers/history.controller.js'
 import {
   getChecklistStatus,
   submitChecklist,
@@ -98,6 +103,13 @@ router.get('/shift/current', getCurrentShift)
 router.put('/shift/config', setShiftConfig)
 // Which plant the CNG floor runs on — the deterministic answer to "whose shifts?"
 router.put('/plant', setCngPlant)
+// Pause / reject reasons — the operator reads, the admin manages.
+// Traceability exports — ?kind=pipe|machine & ?format=json|xlsx|pdf
+router.get('/reports/history', getHistoryReport)
+router.get('/reasons', getReasons)
+router.get('/reasons/all', getAllReasons)
+router.put('/reasons', setReason)
+router.delete('/reasons/:id', deleteReason)
 // CNG operator -> line scoping (admin). The Employee module owns the account and
 // its role; this owns which LINE the operator works, and every CNG list/write is
 // filtered by it (see lineScope.js).

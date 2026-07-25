@@ -7,6 +7,7 @@ import { hasCheckedThisShift } from '../shiftWindow.js'
 import { getCurrentShift } from './cng.service.js'
 import { operatorStages } from '../operatorScope.js'
 import { BadRequestError, NotFoundError } from '../../utils/errorHandler.js'
+import { isSetupError, setupMessage } from '../setupErrors.js'
 
 // Does this operator need to run the shift-start machine validation right now?
 // Only single-stage operators are gated; admins/supervisors are not.
@@ -349,16 +350,6 @@ export const listChecklistTemplates = async (stageNos = []) => {
 // Silently "succeeding" on a save that stored nothing is worse than an error:
 // the admin walks away believing the floor is configured. A missing table is
 // reported plainly, with the command that fixes it.
-const missingTable = (e) => /Invalid object name|no such table|does not exist/i.test(e?.message || '')
-// An OLDER version of this feature keyed forms by stage_no. If that table is
-// still in place, inserts fail on a column that no longer exists (or a NOT NULL
-// stage_no with nothing to put in it) — a different problem from "no table", and
-// one that a re-run of the migration will NOT fix, because sync() never alters an
-// existing table. Say so plainly instead of surfacing a raw driver error.
-const staleSchema = (e) =>
-  /Invalid column name|cannot insert the value null into column|unknown column/i.test(e?.message || '')
-const setupHint = 'Checklist forms are not set up yet — run on the server: npm run cng:checklist-template-setup'
-const staleHint =
   'The checklist form tables are from an older version. Drop them and re-run the setup: ' +
   'DROP TABLE cng_checklist_stage_form; DROP TABLE cng_checklist_template; ' +
   'then npm run cng:checklist-template-setup'
@@ -387,8 +378,7 @@ export const saveChecklistTemplate = async ({ id = '', name = '', items, byUser 
     })
     return { id: String(row._id), name: label, items: clean }
   } catch (e) {
-    if (missingTable(e)) throw new BadRequestError(setupHint, 'saveChecklistTemplate()')
-    if (staleSchema(e)) throw new BadRequestError(staleHint, 'saveChecklistTemplate()')
+    if (isSetupError(e)) throw new BadRequestError(setupMessage(e), 'saveChecklistTemplate()')
     throw e
   }
 }
@@ -418,8 +408,7 @@ export const assignChecklistTemplate = async ({ stageNo, templateId = '', byUser
     }
     return { stageNo: n, formId: tid, formName: form.name }
   } catch (e) {
-    if (missingTable(e)) throw new BadRequestError(setupHint, 'assignChecklistTemplate()')
-    if (staleSchema(e)) throw new BadRequestError(staleHint, 'assignChecklistTemplate()')
+    if (isSetupError(e)) throw new BadRequestError(setupMessage(e), 'assignChecklistTemplate()')
     throw e
   }
 }
@@ -435,7 +424,7 @@ export const resetChecklistTemplate = async (id) => {
     const n = await CngChecklistTemplateModel.destroy({ where: { _id: tid } })
     return { removed: n > 0 }
   } catch (e) {
-    if (missingTable(e)) throw new BadRequestError(setupHint, 'deleteChecklistTemplate()')
+    if (isSetupError(e)) throw new BadRequestError(setupMessage(e), 'deleteChecklistTemplate()')
     throw e
   }
 }

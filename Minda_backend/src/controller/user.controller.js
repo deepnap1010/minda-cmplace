@@ -1,3 +1,4 @@
+// Minda_backend/src/controller/user.controller.js
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { fileURLToPath } from "url";
@@ -7,10 +8,11 @@ import path from "path";
 import { AsyncHandler } from "../utils/asyncHandler.js";
 import { createUserService, FindUserByEmail, FindUserByEmailOrUserId, FindUserById, getAllHodsServicesData, getAllReleseGroupUsers, GetAllUsersService, getEmployeesOnlyHaveHod, GetTemplateAssignModuleServiceByUser, GetUsersService, SearchUsersService, UpdateUsersService, BinEmployeeService, RestoreEmployeeService, DeleteEmployeePermanentService, GetBinnedEmployeesService, GetEmployeeHistoryService, logEmployeeAudit } from "../services/users.service.js";
 import { BadRequestError, NotFoundError, UnAuthorizedError } from "../utils/errorHandler.js";
-import { canManageEmployees, scopeUserPayload, canActOnUser, employeePlantFilter } from "../utils/plantScope.js";
+import { canManageEmployees, scopeUserPayload, canActOnUser, canAssignRole, employeePlantFilter } from "../utils/plantScope.js";
 import { StatusCodes } from "http-status-codes";
 import { config } from "../config.js";
 import { UserModel } from "../models/user.modal.js";
+import { RoleModel } from "../models/role.modal.js";
 import { SendMail } from "../helper/SendEmail.js";
 import { cacheDel, getOrSetJSON } from "../utils/redisCache.js";
 
@@ -31,6 +33,8 @@ export const registerUser = AsyncHandler(async (req, res) => {
     if (!data) {
         throw new UnAuthorizedError("You are not allowed to create users", "registerUser() method error");
     }
+
+    await assertAssignableRole(req.currentUser, data.role, "registerUser() method error");
 
     const exist = await FindUserByEmailOrUserId(data.email);
     if (exist) {
@@ -66,6 +70,19 @@ const getCookieOptions = (req) => {
 
 // Load a target user and enforce that `actor` may act on it (plant scope):
 // a plant admin may only touch users in their own plant and never an admin.
+
+// Roles carry the permissions, so assigning one is granting them. A plant admin
+// may only hand out roles their own plant owns — otherwise they could attach a
+// global role and give an operator reach beyond the plant that created them.
+const assertAssignableRole = async (actor, roleId, where) => {
+    if (!roleId) return;
+    const role = await RoleModel.findByPk(roleId, { attributes: ["_id", "plant_id", "permissions"] });
+    if (!role) throw new NotFoundError("Role not found", where);
+    if (!canAssignRole(actor, role)) {
+        throw new UnAuthorizedError("You are not allowed to assign that role", where);
+    }
+};
+
 const assertCanActOnUser = async (actor, id, where) => {
     const target = await UserModel.findByPk(id, { attributes: ["_id", "is_admin", "is_plant_admin", "employee_plant"] });
     if (!target) throw new NotFoundError("Employee not found", where);
@@ -153,6 +170,7 @@ export const UpdateUser = AsyncHandler(async (req, res) => {
     }
     const data = scopeUserPayload(req.currentUser, req.body);
     if (!data) throw new UnAuthorizedError("You are not allowed to modify this user", "UpdateUser() method error");
+    await assertAssignableRole(req.currentUser, data.role, "UpdateUser() method error");
     const result = await UpdateUsersService(id, data);
     if (!result) {
         throw new NotFoundError("User not found ", "UpdateUser() method error");

@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { CircleCheck, Flame, TriangleAlert, Cpu, RefreshCw, Loader2, FileSpreadsheet, Hash, GitBranch, Workflow, Users, Clock, ClipboardList } from 'lucide-react'
+import { CircleCheck, Flame, TriangleAlert, Cpu, RefreshCw, Loader2, FileSpreadsheet, Hash, GitBranch, Workflow, Users, Clock, ClipboardList, Ban } from 'lucide-react'
 import { TOTAL_STAGES } from '../data/stages'
 import { pad2 } from '../lib/format'
 import { useCngDashboard, downloadChecklistSheet } from '../hooks/useCng'
@@ -14,6 +14,7 @@ import OperatorAssignModal from '../components/OperatorAssignModal'
 import ChecklistSheetModal from '../components/ChecklistSheetModal'
 import ShiftConfigModal from '../components/ShiftConfigModal'
 import ChecklistFormModal from '../components/ChecklistFormModal'
+import ReasonConfigModal from '../components/ReasonConfigModal'
 
 const KPI_META = [
   { key: 'clearedToday', l: 'Cleared today', icon: CircleCheck, tone: 'text-emerald-600 bg-emerald-50', sub: 'since midnight', subCls: 'text-gray-400' },
@@ -48,6 +49,7 @@ export default function CngDashboard() {
   const [checklistsOpen, setChecklistsOpen] = useState(false)
   const [shiftsOpen, setShiftsOpen] = useState(false)
   const [formsOpen, setFormsOpen] = useState(false)
+  const [reasonsOpen, setReasonsOpen] = useState(false)
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -100,6 +102,15 @@ export default function CngDashboard() {
                 className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-700 shadow-sm transition hover:bg-indigo-100"
               >
                 <GitBranch size={16} /> Lines
+              </button>
+            )}
+            {canSetSerials && (
+              <button
+                onClick={() => setReasonsOpen(true)}
+                title="Set the pause / reject reasons operators pick from"
+                className="inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 shadow-sm transition hover:bg-rose-100"
+              >
+                <Ban size={16} /> Reasons
               </button>
             )}
             {canSetSerials && (
@@ -217,6 +228,7 @@ export default function CngDashboard() {
       {stagesOpen && <StageConfigModal onClose={() => setStagesOpen(false)} />}
       {shiftsOpen && <ShiftConfigModal onClose={() => setShiftsOpen(false)} />}
       {formsOpen && <ChecklistFormModal onClose={() => setFormsOpen(false)} />}
+      {reasonsOpen && <ReasonConfigModal onClose={() => setReasonsOpen(false)} />}
       {operatorsOpen && <OperatorAssignModal onClose={() => setOperatorsOpen(false)} />}
       {checklistsOpen && <ChecklistSheetModal onClose={() => setChecklistsOpen(false)} />}
     </div>

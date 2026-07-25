@@ -16,6 +16,7 @@ import {
   useCngMachines,
   useCngOperators,
   useCngLines,
+  useCngStages,
   useCngOperatorAssignments,
   useSaveOperatorAssignment,
   useDeleteOperatorAssignment,
@@ -53,6 +54,7 @@ export default function OperatorAssignModal({ onClose }) {
   const machinesQ = useCngMachines();
   const operatorsQ = useCngOperators();
   const linesQ = useCngLines();
+  const stagesQ = useCngStages();
   const opLinesQ = useCngOperatorLines();
   const save = useSaveOperatorAssignment();
   const del = useDeleteOperatorAssignment();
@@ -67,6 +69,7 @@ export default function OperatorAssignModal({ onClose }) {
   const machines = machinesQ.data?.data || [];
   const operators = operatorsQ.data?.data || [];
   const lines = linesQ.data?.data || [];
+  const stages = stagesQ.data?.data || [];
   const opLines = opLinesQ.data?.data || [];
 
   const who = operators.find((o) => o.userId === userId) || null;
@@ -85,6 +88,17 @@ export default function OperatorAssignModal({ onClose }) {
   const activeLine = line || lineChoices[0] || "";
   const machinesOnLine = machines.filter((m) => !m.line || sameLine(m.line, activeLine));
   const elsewhere = myMachines.filter((a) => !machinesOnLine.find((m) => m.id === a.machineId));
+
+  // The list stays flat — this panel exists to assign a machine, and a row per
+  // stage meant most of it was empty-state text for stations that have nothing
+  // to assign. But the gap still matters: an operator's access comes from the
+  // machines they hold, so a stage with no machine is a stage nobody can be put
+  // on. It is reported as one line under the list instead of three empty boxes
+  // inside it — visible, without crowding out the thing you came here to do.
+  const stagesWithoutMachine = stages
+    .filter((st) => st.active !== false)
+    .filter((st) => !machinesOnLine.some((m) => Number(m.stageNo) === Number(st.stageNo)))
+    .map((st) => st.stageNo);
 
   const pickOperator = (id) => {
     setUserId(id);
@@ -129,6 +143,7 @@ export default function OperatorAssignModal({ onClose }) {
     machinesQ.isLoading ||
     operatorsQ.isLoading ||
     linesQ.isLoading ||
+    stagesQ.isLoading ||
     opLinesQ.isLoading;
   const inp =
     "h-9 rounded-lg border border-gray-200 bg-white px-2.5 text-[13px] text-gray-800 outline-none focus:border-violet-300";
@@ -339,6 +354,16 @@ export default function OperatorAssignModal({ onClose }) {
                           );
                         })}
                       </div>
+                    )}
+
+                    {/* One line, not three empty boxes. Says what cannot be done
+                        here and where to fix it, without taking over the panel. */}
+                    {stagesWithoutMachine.length > 0 && (
+                      <p className="mt-2 text-[10.5px] text-amber-700">
+                        Stage {stagesWithoutMachine.join(", ")} {stagesWithoutMachine.length > 1 ? "have" : "has"} no
+                        machine on {activeLine || "this line"} — nobody can be assigned there until one is added in{" "}
+                        <b>Machines data</b>.
+                      </p>
                     )}
                     <p className="mt-2 text-[10.5px] text-gray-500">
                       Assigning a machine also <b>grants</b> that machine&apos;s stage — their console

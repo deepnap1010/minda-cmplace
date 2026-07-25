@@ -16,6 +16,7 @@ import { CngOperatorLineModel } from "./cngOperatorLine.model.js";
 import { CngChecklistTemplateModel } from "./cngChecklistTemplate.model.js";
 import { CngSettingModel } from "./cngSetting.model.js";
 import { CngChecklistStageFormModel } from "./cngChecklistStageForm.model.js";
+import { CngReasonModel } from "./cngReason.model.js";
 
 // CNG-only associations. Logical only (constraints:false) — same convention as
 // the existing initModels.js, so no DB-level FKs are added into the schema.
@@ -76,4 +77,5 @@ export {
   CngChecklistTemplateModel,
   CngSettingModel,
   CngChecklistStageFormModel,
+  CngReasonModel,
 };
