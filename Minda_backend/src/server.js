@@ -24,7 +24,7 @@ import { loadStages } from "./cng/cng.constants.js";
 import { startSapMasterSyncWorker } from "./services/sapMasterData.service.js";
 
 
-const SERVER_PORT = 9021;
+const SERVER_PORT = 9022;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
