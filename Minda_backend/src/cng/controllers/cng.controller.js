@@ -590,3 +590,50 @@ export const setCngPlant = AsyncHandler(async (req, res) => {
   const result = await svc.setCngPlantId(req.currentUser, req.body?.plantId || "");
   res.status(200).json({ message: "CNG plant saved", ...result });
 });
+
+// ---- pause / reject reasons ----
+
+// GET /cng/reasons?kind=reject&stageNo=1 — the operator's dropdown.
+export const getReasons = AsyncHandler(async (req, res) => {
+  const data = await svc.listReasonsService({
+    kind: req.query.kind,
+    stageNo: req.query.stageNo,
+  });
+  res.status(200).json({ message: "ok", ...data });
+});
+
+// GET /cng/reasons/all — the admin panel (includes retired reasons).
+export const getAllReasons = AsyncHandler(async (req, res) => {
+  const scope = userScope(req.currentUser);
+  if (scope.level === "none") {
+    res.status(403).json({ message: "You are not allowed to manage reasons" });
+    return;
+  }
+  const data = await svc.listAllReasonsService();
+  res.status(200).json({ message: "ok", ...data });
+});
+
+// PUT /cng/reasons — create or update. Body: { id?, kind, text, stageNo?, active?, sortOrder? }
+export const setReason = AsyncHandler(async (req, res) => {
+  const scope = userScope(req.currentUser);
+  if (scope.level === "none") {
+    res.status(403).json({ message: "You are not allowed to manage reasons" });
+    return;
+  }
+  const result = await svc.saveReasonService({
+    ...(req.body || {}),
+    byUser: req.currentUser?.user_id || req.currentUser?.full_name || "",
+  });
+  res.status(200).json({ message: "Reason saved", ...result });
+});
+
+// DELETE /cng/reasons/:id
+export const deleteReason = AsyncHandler(async (req, res) => {
+  const scope = userScope(req.currentUser);
+  if (scope.level === "none") {
+    res.status(403).json({ message: "You are not allowed to manage reasons" });
+    return;
+  }
+  const result = await svc.deleteReasonService(req.params.id);
+  res.status(200).json({ message: "Reason removed", ...result });
+});

@@ -256,6 +256,21 @@ const modelOptions   = getPlcReportOptions?.data?.models   || [];
   const handleParamsClick = useCallback((row) => setSelectedRow(row), []);
 
   // ── Logo loader for PDF ──
+
+  // The machine's readable name, for the export banner only. Resolved here
+  // rather than in queryParams because it is needed when a file is generated,
+  // not on every data fetch — and because queryParams is built before the
+  // options query exists.
+  const exportParams = useCallback(() => {
+    const p = new URLSearchParams(queryParams);
+    if (selectedMachine !== "all") {
+      const label =
+        (getPlcReportOptions?.data?.machines || []).find((m) => m.value === selectedMachine)?.label;
+      if (label) p.set("machineLabel", label);
+    }
+    return p;
+  }, [queryParams, selectedMachine, getPlcReportOptions?.data]);
+
   const loadLogoAsDataUrl = useCallback((url) => new Promise((resolve, reject) => {
     const img = new Image(); img.crossOrigin = "anonymous";
     img.onload = () => {
@@ -273,7 +288,7 @@ const handleDownloadPdf = useCallback(async () => {
   setIsDownloadingPdf(true);
 
   try {
-    const params = new URLSearchParams(queryParams);
+    const params = exportParams();
 
     const response = await axiosHandler.get(
       `/plc-data/report/download-pdf?${params.toString()}`, // ✅ FIXED ROUTE
@@ -302,13 +317,13 @@ const handleDownloadPdf = useCallback(async () => {
   } finally {
     setIsDownloadingPdf(false);
   }
-}, [isDownloadingPdf, queryParams]);
+}, [isDownloadingPdf, exportParams]);
 
 const handleDownloadExcel = useCallback(async () => {
   const response = await axiosHandler.get(
     `/plc-data/report/download-excel`,
     {
-      params: queryParams,
+      params: Object.fromEntries(exportParams()),
       responseType: "blob",
     }
   );
@@ -320,7 +335,7 @@ const handleDownloadExcel = useCallback(async () => {
   link.href = url;
   link.download = "PLC-Report.xlsx";
   link.click();
-}, [queryParams]);
+}, [exportParams]);
   // ── Pagination handlers ──
   const handleNextPage = useCallback(() => { if (currentPage < totalPages) setCurrentPage((p) => p + 1); }, [currentPage, totalPages]);
   const handlePrevPage = useCallback(() => { if (currentPage > 1)          setCurrentPage((p) => p - 1); }, [currentPage]);

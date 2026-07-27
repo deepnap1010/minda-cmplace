@@ -23,7 +23,7 @@ import { startComplianceAlertWorker } from "./compliance/services/complianceAler
 import { loadStages } from "./cng/cng.constants.js";
 
 
-const SERVER_PORT = 9021;
+const SERVER_PORT = 9022;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 

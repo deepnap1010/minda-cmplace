@@ -26,6 +26,7 @@
     "cng:checklist-setup": "node scripts/add-cng-checklist.js",
     "cng:alert-setup": "node scripts/add-cng-alert-columns.js",
     "cng:fix-columns": "node src/cng/add-cylinder-columns.js",
+    "cng:setup": "node src/cng/setup.js",
     "cng:blade-setup": "node src/cng/create-blade-table.js",
     "cng:line-setup": "node src/cng/create-line-table.js",
     "cng:material-setup": "node src/cng/add-material-sizes-column.js",
@@ -35,9 +36,7 @@
     "cng:clean": "node scripts/cng-clean.js",
     "cng:serial-setup": "node scripts/add-cng-serial-config.js",
     "cng:lines-setup": "node scripts/add-cng-lines.js",
-    "cng:reassign-setup": "node scripts/add-cng-machine-reassign.js",
-    "compliance:setup": "node src/compliance/setup.js",
-    "compliance:seed": "node src/compliance/seed.js"
+    "cng:reassign-setup": "node scripts/add-cng-machine-reassign.js"
   },
   "keywords": [],
   "author": "nitin",

@@ -1,13 +1,10 @@
 // Minda_frontend/src/cng/pages/CngHistory.jsx
 import { useEffect, useMemo, useState } from 'react'
-import {
-  Search, RefreshCw, Loader2, X, Cylinder, Cpu, ChevronRight, CheckCircle2,
-  ShieldCheck, AlertTriangle, TriangleAlert, Clock, Boxes,
-} from 'lucide-react'
+import { Search, RefreshCw, Loader2, X, Cylinder, Cpu, ChevronRight, CheckCircle2, ShieldCheck, AlertTriangle, TriangleAlert, Clock, Boxes, FileSpreadsheet, FileText, Ban } from 'lucide-react'
 import { STAGES, TOTAL_STAGES } from '../data/stages'
 import { alertFor } from '../data/alertBands'
 import { cylState, clearedCount, progressPct } from '../lib/status'
-import { useCngCylinders, useCngTrace, useCngMachines, useCngMachineReadings, useCngStages } from '../hooks/useCng'
+import { useCngCylinders, useCngTrace, useCngMachines, useCngMachineReadings, useCngStages, downloadCngHistory } from '../hooks/useCng'
 import { useDebounce } from '../../hooks/useDebounce'
 import Pagination from '../../Components/Pagination/Pagination'
 import NoDataFound from '../../Components/NoDataFound/NoDataFound'
@@ -21,6 +18,22 @@ const STATUS_FILTERS = [
 ]
 
 export default function CngHistory() {
+  // Traceability exports. Two reports, because they answer different questions:
+  // "what happened to this pipe" and "what did this machine run". Excel is the
+  // analysis artefact; the PDF is for reading and signing, and is row-capped.
+  const [dl, setDl] = useState('')
+  const pull = async (kind, format) => {
+    setDl(`${kind}-${format}`)
+    try {
+      await downloadCngHistory(kind, format)
+    } catch (e) {
+      // A blob response can't be read as JSON, so surface something honest
+      // rather than the empty object an axios error gives here.
+      alert(e?.response?.status === 403 ? 'You are not allowed to download this report.' : 'Could not download the report.')
+    } finally {
+      setDl('')
+    }
+  }
   // Subscribe to the line so this page re-renders once it loads. lib/status.js
   // (progressPct, currentStageLabel, clearedCount) reads the STAGES cache in
   // data/stages.js synchronously — without this subscription the page would keep
@@ -37,10 +50,37 @@ export default function CngHistory() {
             <h1 className="text-2xl font-semibold text-gray-900">History &amp; Analytics</h1>
             <p className="mt-1 text-sm text-gray-500">Full genealogy per cylinder and time-series per machine.</p>
           </div>
-          {/* toggle */}
-          <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
-            <TabBtn active={tab === 'pipe'} onClick={() => setTab('pipe')} icon={Cylinder}>Pipe History</TabBtn>
-            <TabBtn active={tab === 'machine'} onClick={() => setTab('machine')} icon={Cpu}>Machine History</TabBtn>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Downloads follow the tab you are looking at, so there is no second
+                place to state which report you want. */}
+            <button
+              onClick={() => pull(tab, 'xlsx')}
+              disabled={!!dl}
+              title="Full data — filter and pivot it in Excel"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12.5px] font-medium text-emerald-700 shadow-sm transition hover:bg-emerald-100 disabled:opacity-50"
+            >
+              {dl === `${tab}-xlsx` ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <FileSpreadsheet size={14} />
+              )}
+              Excel
+            </button>
+            <button
+              onClick={() => pull(tab, 'pdf')}
+              disabled={!!dl}
+              title="Printable summary — capped at 1500 rows"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[12.5px] font-medium text-rose-700 shadow-sm transition hover:bg-rose-100 disabled:opacity-50"
+            >
+              {dl === `${tab}-pdf` ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
+              PDF
+            </button>
+
+            {/* toggle */}
+            <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+              <TabBtn active={tab === 'pipe'} onClick={() => setTab('pipe')} icon={Cylinder}>Pipe History</TabBtn>
+              <TabBtn active={tab === 'machine'} onClick={() => setTab('machine')} icon={Cpu}>Machine History</TabBtn>
+            </div>
           </div>
         </div>
 
@@ -221,7 +261,11 @@ function fmtVal(raw) {
 function PipeTimeline({ cyl }) {
   const trace = useCngTrace(cyl.id)
   const stageData = trace.data?.stageData || {}
-  const entries = STAGES.map((s, i) => ({ i, s, vals: stageData[i + 1], state: cylState(cyl, i) }))
+  // What actually happened at each stage — status, who ran it, and (for a failed
+  // stage) why. Previously the UI inferred a stage's state from the cylinder's
+  // overall status, which can show that a pipe failed but never where or why.
+  const stageMeta = trace.data?.stageMeta || {}
+  const entries = STAGES.map((s, i) => ({ i, s, vals: stageData[i + 1], meta: stageMeta[i + 1] || null, state: cylState(cyl, i) }))
     .filter((e) => e.vals || e.state !== 'pend')
 
   const pct = progressPct(cyl)
@@ -267,7 +311,7 @@ function PipeTimeline({ cyl }) {
                 <span className={`absolute -left-[11px] top-3 flex h-5 w-5 items-center justify-center rounded-full text-white ring-4 ring-white ${dotCls} ${live ? 'animate-pulse' : ''}`}>
                   {DotIcon && <DotIcon size={11} className={live ? 'animate-spin' : ''} />}
                 </span>
-                <div className={`rounded-xl border p-3 shadow-sm ${alertLog.length ? 'border-rose-200 bg-rose-50/30' : 'border-gray-100 bg-white'}`}>
+                <div className={`rounded-xl border p-3 shadow-sm ${fail || alertLog.length ? 'border-rose-200 bg-rose-50/30' : 'border-gray-100 bg-white'}`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[10px] font-bold text-gray-300">S{e.i + 1}</span>
                     <span className="text-sm font-semibold text-gray-800">{e.s.n}</span>
@@ -284,6 +328,27 @@ function PipeTimeline({ cyl }) {
                     )}
                     {live && <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500" /> processing</span>}
                   </div>
+                  {/* Why it was rejected. The reason lives under a `__reason`
+                      key inside the stage's values, which the measurement grid
+                      below filters out — so without this the trace showed a red
+                      cross and nothing else, on exactly the pipe someone opened
+                      the trace to understand. */}
+                  {e.meta?.reason && (
+                    <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 py-2">
+                      <Ban size={13} className="mt-0.5 shrink-0 text-rose-500" />
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-rose-500">Rejected</div>
+                        <div className="text-[12.5px] text-gray-800">{e.meta.reason}</div>
+                        {(e.meta.operator || e.meta.completedAt) && (
+                          <div className="mt-0.5 text-[10.5px] text-gray-500">
+                            {e.meta.operator ? `by ${e.meta.operator}` : ''}
+                            {e.meta.operator && e.meta.completedAt ? ' · ' : ''}
+                            {e.meta.completedAt ? new Date(e.meta.completedAt).toLocaleString('en-GB') : ''}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   {vals.length > 0 && (
                     <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                       {vals.map(([k, raw]) => {

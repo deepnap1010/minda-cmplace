@@ -36,6 +36,10 @@ import TemplateSyncRoutes from './routes/templateSync.routes.js'
 import { sapSyncApiKey } from './middleware/sapSyncApiKey.js'
 import { syncFeedAccessLog } from './middleware/syncFeedAccessLog.js'
 
+// SAP master-data cache (employees / materials / plants)
+import SapMasterRoutes from './routes/sapMasterData.routes.js'
+import { ingestSapPush } from './controller/sapMasterData.controller.js'
+
 // CNG cylinder tracking module (self-contained in src/cng/)
 import cngRoutes from './cng/routes/cng.routes.js'
 import { ingest as cngIngest } from './cng/controllers/ingest.controller.js'
@@ -62,14 +66,21 @@ routes.use('/release-group', Authorization, ReleaseGroupRoutes)
 routes.use('/template-master', Authorization, TemplateMasterRoutes)
 routes.use('/workflow', Authorization, WorkflowRoutes)
 routes.use('/template-submission', Authorization, TemplateSubmissionRoutes)
+
 routes.get('/plc-data/ping', (_req, res) =>
   res.status(200).json({ message: 'plc-data route reachable' }),
 )
+
 routes.post('/plc-data', createPlcData) // PLC machines push data - no auth required
+
 routes.use('/plc-data', PlcDataRoutes)
 routes.use('/plc-dashboard', Authorization, PlcDashboardRoutes)
 routes.use('/machine-history', Authorization, MachineHistoryRoutes)
 routes.use('/plc-products', Authorization, PlcProductRoutes)
+
+// Machine display names (device_id -> readable name) used by the reports.
+routes.use('/plc-machines', Authorization, PlcMachineRoutes)
+
 routes.use('/quality-check', Authorization, QualityCheckRoutes)
 routes.use('/status-history', Authorization, StatusHistourRoutes)
 routes.use('/email', Authorization, EmailRoutes)
@@ -80,12 +91,27 @@ routes.use('/compliance', Authorization, ComplianceRoutes)
 // syncFeedAccessLog runs first so every hit is recorded — including rejected keys.
 routes.use('/sync', syncFeedAccessLog, sapSyncApiKey, TemplateSyncRoutes)
 
+//
+// SAP master data
+//
+
+// SAP pushes employees/materials/plants to this endpoint.
+routes.post('/sap-master/ingest', sapSyncApiKey, ingestSapPush)
+
+// UI reads cached SAP master data.
+routes.use('/sap-master', Authorization, SapMasterRoutes)
+
+//
 // CNG — machine-to-machine push (SAP / PLC), NO user session.
-// /ingest is OPEN (no key) so PLC/SAP devices can post live readings freely —
-// same policy as /plc-data above. /machines (registration) keeps the key.
+//
+
+// /ingest is OPEN (no key) so PLC/SAP devices can post live readings freely.
 routes.post('/cng/ingest', cngIngest)
+
+// Machine registration requires API key.
 routes.post('/cng/machines', requireCngApiKey, cngRegisterMachines)
-// CNG read routes (UI dashboards): reuse the session Authorization middleware.
+
+// CNG read routes (UI dashboards)
 routes.use('/cng', Authorization, cngRoutes)
 
 export default routes

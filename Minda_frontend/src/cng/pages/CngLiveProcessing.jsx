@@ -47,6 +47,7 @@ import {
   useResumeStage,
   useReleaseQueue,
   useMyAssignment,
+  useCngReasons,
   useSwitchCngOperation,
   useStartPipe,
   useStartStage,
@@ -151,6 +152,13 @@ export default function CngLiveProcessing() {
     const s = Number(params.get("stage"));
     return Number.isInteger(s) && s >= 1 && s <= STAGES.length ? s : 1;
   });
+  // Did the URL name a stage? That is an explicit choice — a bookmark, or the
+  // "go to my station" link — and it must win over the auto-landing below.
+  const askedForStage = useRef(Number.isInteger(Number(params.get("stage"))));
+  // Auto-landing happens once. Without the latch, every refetch of the
+  // assignment query would yank an operator who had deliberately navigated to
+  // another station back to their own, mid-task.
+  const landed = useRef(false);
   const [reject, setReject] = useState(null);
   // The machine the operator picked at the station — drives which machine's
   // gauges LiveReadings draws. Reset on stage change, otherwise switching
@@ -168,6 +176,21 @@ export default function CngLiveProcessing() {
   const myQ = useMyAssignment();
   const myAssigns = myQ.data?.assignments || [];
   const myShift = myQ.data?.me?.shift || null;
+  // Open on the operator's OWN station. Landing on stage 1 and offering a "go to
+  // my station" link made every operator start each shift one click away from
+  // their work, at a station that isn't theirs — and for a scoped operator that
+  // first screen is read-only, so it looks like the app is broken. Their station
+  // is knowable, so the console opens there.
+  useEffect(() => {
+    if (landed.current || askedForStage.current) return;
+    const mine = myQ.data?.assignments || [];
+    if (!mine.length) return;
+    landed.current = true;
+    const first = mine.map((a) => a.stageNo).filter((n) => n != null).sort((a, b) => a - b)[0];
+    if (first && first !== stageNo) setStageNo(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myQ.data]);
+
   const { logedinUser } = useLogin();
   // OPERABLE = role grants ∪ assigned machines' stages — the same union the
   // server enforces (userOperableStages). An assignment is a per-user grant:
@@ -2183,13 +2206,24 @@ function QueueRow({ p, stageNo, onReject, isHead, seq, anyBusy, selection = {}, 
 function RejectModal({ pipeId, stageNo, onClose }) {
   const rejectMut = useRejectStage();
   const [reason, setReason] = useState("");
+  const [other, setOther] = useState("");
   const stage = STAGES[stageNo - 1];
+  // The admin's list for THIS station. Free text was the old behaviour and it
+  // made rejections uncountable — the same fault recorded four different ways.
+  const reasonsQ = useCngReasons("reject", stageNo);
+  const reasons = reasonsQ.data?.reasons || [];
+  // "Other" is deliberate, not a loophole. Without it an operator whose fault
+  // isn't listed picks the nearest wrong one just to get the pipe out of the
+  // way, which corrupts the counts far worse than a free-text row does — and
+  // the odd "Other" entry is itself the signal that the list needs a new reason.
+  const OTHER = "__other__";
+  const finalReason = reason === OTHER ? other.trim() : reason.trim();
 
   function submit(e) {
     e.preventDefault();
-    if (!reason.trim()) return;
+    if (!finalReason) return;
     rejectMut.mutate(
-      { pipeId, stageNo, reason: reason.trim() },
+      { pipeId, stageNo, reason: finalReason },
       { onSuccess: onClose },
     );
   }
@@ -2218,15 +2252,31 @@ function RejectModal({ pipeId, stageNo, onClose }) {
           <label className="mb-1 block text-xs font-semibold text-gray-600">
             Reason for rejection <span className="text-rose-500">*</span>
           </label>
-          <textarea
+          <select
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             required
-            rows={3}
             autoFocus
-            placeholder="e.g. Wall thinning out of tolerance; visible crack…"
-            className="w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
-          />
+            className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+          >
+            <option value="">Select a reason…</option>
+            {reasons.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+            <option value={OTHER}>Other — type it below</option>
+          </select>
+          {reason === OTHER && (
+            <textarea
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              rows={2}
+              autoFocus
+              placeholder="Describe the fault"
+              className="mt-2 w-full resize-none rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+            />
+          )}
           <p className="mt-1.5 text-[11px] text-gray-400">
             The pipe is halted here and recorded as rejected with this reason.
           </p>
@@ -2240,7 +2290,7 @@ function RejectModal({ pipeId, stageNo, onClose }) {
             </button>
             <button
               type="submit"
-              disabled={rejectMut.isPending || !reason.trim()}
+              disabled={rejectMut.isPending || !finalReason}
               className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
             >
               {rejectMut.isPending ? (

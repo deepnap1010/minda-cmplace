@@ -662,3 +662,75 @@ export function useSetCngPlant() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['cng-current-shift'] }),
   })
 }
+
+
+// ---- pause / reject reasons ----
+
+// The operator's dropdown for one kind at one stage.
+export function useCngReasons(kind = 'reject', stageNo = null) {
+  return useQuery({
+    queryKey: ['cng-reasons', { kind, stageNo }],
+    queryFn: async () =>
+      (await axiosHandler.get('/cng/reasons', { params: { kind, ...(stageNo ? { stageNo } : {}) } })).data,
+    ...QUERY_OPTS,
+    staleTime: 5 * 60_000,
+  })
+}
+
+// The admin list — includes retired reasons the operator no longer sees.
+export function useCngAllReasons() {
+  return useQuery({
+    queryKey: ['cng-reasons-all'],
+    queryFn: async () => (await axiosHandler.get('/cng/reasons/all')).data,
+    ...QUERY_OPTS,
+  })
+}
+
+const invalidateReasons = (qc) => {
+  qc.invalidateQueries({ queryKey: ['cng-reasons-all'] })
+  qc.invalidateQueries({ queryKey: ['cng-reasons'] })
+}
+
+export function useSaveCngReason() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body) => (await axiosHandler.put('/cng/reasons', body)).data,
+    onSuccess: () => invalidateReasons(qc),
+  })
+}
+
+export function useDeleteCngReason() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id) => (await axiosHandler.delete(`/cng/reasons/${id}`)).data,
+    onSuccess: () => invalidateReasons(qc),
+  })
+}
+
+
+// ---- traceability exports ----
+
+// Download a pipe- or machine-history report.
+//   kind: 'pipe' | 'machine' · format: 'xlsx' | 'pdf'
+//   filters: { from, to, line, status, machineId }
+// The filename comes from the server's Content-Disposition when it sends one, so
+// the two sides can't drift apart on naming.
+export async function downloadCngHistory(kind = 'pipe', format = 'xlsx', filters = {}) {
+  const params = { kind, format }
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v != null && String(v).trim() !== '') params[k] = v
+  })
+  const res = await axiosHandler.get('/cng/reports/history', { params, responseType: 'blob' })
+
+  const disp = res.headers?.['content-disposition'] || ''
+  const named = /filename="?([^";]+)"?/.exec(disp)?.[1]
+  const stamp = new Date().toISOString().slice(0, 10)
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = named || `cng-${kind}-history-${stamp}.${format}`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}

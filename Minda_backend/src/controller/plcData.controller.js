@@ -25,6 +25,29 @@ import { cacheDelByPrefix, getOrSetJSON } from '../utils/redisCache.js'
 
 const REPORT_CACHE_PREFIX = 'plc-report:'
 const REPORT_OPTIONS_CACHE_KEY = 'plc-report:options'
+
+// The filters the export was taken with, in the reader's words. An export that
+// carries only its rows is quietly misleading: three weeks later nobody can tell
+// whether a file holds the whole plant or one machine on one shift, and the
+// natural reading of a spreadsheet is "this is everything". Stating the filters
+// inside the file is what makes the numbers in it interpretable.
+const describeFilters = (f = {}, machineLabel = null) => {
+  const out = [];
+  out.push(['Company', f.company_name || 'All companies']);
+  out.push(['Plant', f.plant_name || 'All plants']);
+  out.push(['Machine', machineLabel || f.device_id || 'All machines']);
+  out.push(['Model', f.model || 'All models']);
+  out.push(['Barcode status', f.status || 'All']);
+  if (f.duration) {
+    const range = [f.startDate, f.endDate].filter(Boolean).join(' → ');
+    const clock = [f.startTime, f.endTime].filter(Boolean).join(' → ');
+    out.push(['Period', [f.duration, range, clock].filter(Boolean).join('  ·  ')]);
+  } else {
+    out.push(['Period', 'All time']);
+  }
+  return out;
+};
+
 // Dashboard chart aggregations — short-lived cache so the same heavy query isn't
 // recomputed on every dashboard load. 60s TTL keeps charts near-real-time.
 const DASHBOARD_CACHE_PREFIX = 'plc-dashboard:'
@@ -309,6 +332,20 @@ export const downloadPlcReportPdf = AsyncHandler(async (req, res) => {
           42,
           { align: 'center' },
         )
+      // The same filter line the spreadsheet carries. A printed report handed to
+      // someone else is the case where this matters most — they cannot see the
+      // screen it was taken from, so the page has to say what it covers.
+      doc
+        .fontSize(7.5)
+        .fillColor('#334155')
+        .text(
+          describeFilters(filters, req.query.machineLabel)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join('   |   '),
+          0,
+          54,
+          { align: 'center' },
+        )
     }
 
     // Map and sanitize all rows
@@ -441,7 +478,9 @@ export const downloadPlcReportExcel = AsyncHandler(async (req, res) => {
     })
 
     // ── Column definitions ──
-    sheet.columns = [
+    // Headers are written by hand below, after the filter banner — so the columns
+    // here carry keys and widths only. addRow({...}) still maps by key.
+    const COLS = [
       { header: 'Company', key: 'Company', width: 18 },
       { header: 'Plant', key: 'Plant', width: 10 },
       { header: 'Product', key: 'Product', width: 18 },
@@ -459,9 +498,26 @@ export const downloadPlcReportExcel = AsyncHandler(async (req, res) => {
       { header: 'Rod', key: 'Rod', width: 10 },
       { header: 'Striker', key: 'Striker', width: 10 },
     ]
+    sheet.columns = COLS.map(({ key, width }) => ({ key, width }))
 
-    // ── Style header row ──
-    const headerRow = sheet.getRow(1)
+    // ── Filter banner ──
+    const applied = describeFilters(filters, req.query.machineLabel)
+    const title = sheet.addRow(['Barcode Production Report'])
+    title.getCell(1).font = { bold: true, size: 13, color: { argb: 'FF1E293B' } }
+    const meta = sheet.addRow([`Generated ${new Date().toLocaleString('en-GB')} · ${rows.length} record(s)`])
+    meta.getCell(1).font = { size: 9, color: { argb: 'FF64748B' } }
+    sheet.addRow([])
+    const filterHead = sheet.addRow(['Filters applied'])
+    filterHead.getCell(1).font = { bold: true, size: 10, color: { argb: 'FF3B4FA8' } }
+    applied.forEach(([label, value]) => {
+      const r = sheet.addRow([label, value])
+      r.getCell(1).font = { bold: true, size: 9, color: { argb: 'FF475569' } }
+      r.getCell(2).font = { size: 9, color: { argb: 'FF0F172A' } }
+    })
+    sheet.addRow([])
+
+    // ── Header row ──
+    const headerRow = sheet.addRow(COLS.map((c) => c.header))
     headerRow.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B4FA8' } }
       cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 }
@@ -474,6 +530,9 @@ export const downloadPlcReportExcel = AsyncHandler(async (req, res) => {
       }
     })
     headerRow.height = 22
+    // Freeze everything above the data so the banner and column names stay put
+    // while scrolling — the banner is only useful if it is still on screen.
+    sheet.views = [{ state: 'frozen', ySplit: headerRow.number }]
 
     // ── Add data rows ──
     rows.forEach((row, idx) => {

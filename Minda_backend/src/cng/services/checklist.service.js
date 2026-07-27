@@ -5,7 +5,8 @@ import { UserModel } from '../../models/user.modal.js'
 import { stageName } from '../cng.constants.js'
 import { hasCheckedThisShift } from '../shiftWindow.js'
 import { operatorStages } from '../operatorScope.js'
-import { BadRequestError } from '../../utils/errorHandler.js'
+import { BadRequestError, NotFoundError } from '../../utils/errorHandler.js'
+import { isSetupError, setupMessage } from '../setupErrors.js'
 
 // Does this operator need to run the shift-start machine validation right now?
 // Only single-stage operators are gated; admins/supervisors are not.
@@ -242,27 +243,99 @@ export const listChecklistTemplates = async (stageNos = []) => {
     const own = byStage.get(n) || []
     return { stageNo: n, items: own.length ? own : DEFAULT_TEMPLATES[n] || [], isCustom: own.length > 0 }
   })
+
+  return {
+    forms: forms.map((f) => ({
+      id: String(f._id),
+      name: f.name,
+      items: f.items || [],
+      stages: stagesFor(f._id),
+    })),
+    stages,
+    // True when the tables EXIST — not when they happen to hold rows. A fresh
+    // install with no forms yet is ready; a missing table is not.
+    ready: f.ok && a.ok,
+  }
 }
 
-export const saveChecklistTemplate = async ({ stageNo, items, byUser = '' } = {}) => {
-  const n = Number(stageNo)
-  if (!Number.isFinite(n) || n < 1) throw new BadRequestError('A valid stageNo is required', 'saveChecklistTemplate()')
+// ---- writes are NOT fail-soft ----
+// Silently "succeeding" on a save that stored nothing is worse than an error:
+// the admin walks away believing the floor is configured. A missing table is
+// reported plainly, with the command that fixes it.
+  'The checklist form tables are from an older version. Drop them and re-run the setup: ' +
+  'DROP TABLE cng_checklist_stage_form; DROP TABLE cng_checklist_template; ' +
+  'then npm run cng:checklist-template-setup'
+
+// Create or update a named form. body: { id?, name, items }
+export const saveChecklistTemplate = async ({ id = '', name = '', items, byUser = '' } = {}) => {
+  const label = String(name || '').trim()
+  if (!label) throw new BadRequestError('The form needs a name.', 'saveChecklistTemplate()')
+  if (label.length > 120)
+    throw new BadRequestError('Form name is too long (120 characters max).', 'saveChecklistTemplate()')
   const clean = cleanTemplateItems(items)
-  const [row, created] = await CngChecklistTemplateModel.findOrCreate({
-    where: { stage_no: n },
-    defaults: { stage_no: n, items: clean, updated_by: byUser || null },
-  })
-  if (!created) {
-    row.items = clean
-    row.updated_by = byUser || null
-    await row.save()
+  try {
+    if (id) {
+      const row = await CngChecklistTemplateModel.findByPk(id)
+      if (!row) throw new NotFoundError('That form no longer exists.', 'saveChecklistTemplate()')
+      row.name = label
+      row.items = clean
+      row.updated_by = byUser || null
+      await row.save()
+      return { id: String(row._id), name: label, items: clean }
+    }
+    const row = await CngChecklistTemplateModel.create({
+      name: label,
+      items: clean,
+      updated_by: byUser || null,
+    })
+    return { id: String(row._id), name: label, items: clean }
+  } catch (e) {
+    if (isSetupError(e)) throw new BadRequestError(setupMessage(e), 'saveChecklistTemplate()')
+    throw e
   }
-  return { stageNo: n, items: clean, isCustom: true }
 }
 
 // Reset a stage back to the built-in form.
 export const resetChecklistTemplate = async (stageNo) => {
   const n = Number(stageNo)
-  await CngChecklistTemplateModel.destroy({ where: { stage_no: n } })
-  return { stageNo: n, items: DEFAULT_TEMPLATES[n] || [], isCustom: false }
+  if (!Number.isFinite(n) || n < 1)
+    throw new BadRequestError('A valid stageNo is required', 'assignChecklistTemplate()')
+  const tid = String(templateId || '').trim()
+  try {
+    if (!tid) {
+      await CngChecklistStageFormModel.destroy({ where: { stage_no: n } })
+      return { stageNo: n, formId: null }
+    }
+    const form = await CngChecklistTemplateModel.findByPk(tid)
+    if (!form) throw new NotFoundError('That form no longer exists.', 'assignChecklistTemplate()')
+    const [row, created] = await CngChecklistStageFormModel.findOrCreate({
+      where: { stage_no: n },
+      defaults: { stage_no: n, template_id: tid, updated_by: byUser || null },
+    })
+    if (!created) {
+      row.template_id = tid
+      row.updated_by = byUser || null
+      await row.save()
+    }
+    return { stageNo: n, formId: tid, formName: form.name }
+  } catch (e) {
+    if (isSetupError(e)) throw new BadRequestError(setupMessage(e), 'assignChecklistTemplate()')
+    throw e
+  }
+}
+
+// Delete a form. Any stage holding it falls back to its built-in form, so the
+// assignment rows go too — a dangling pointer would look assigned and behave
+// unassigned.
+export const resetChecklistTemplate = async (id) => {
+  const tid = String(id || '').trim()
+  if (!tid) throw new BadRequestError('A form id is required', 'deleteChecklistTemplate()')
+  try {
+    await CngChecklistStageFormModel.destroy({ where: { template_id: tid } })
+    const n = await CngChecklistTemplateModel.destroy({ where: { _id: tid } })
+    return { removed: n > 0 }
+  } catch (e) {
+    if (isSetupError(e)) throw new BadRequestError(setupMessage(e), 'deleteChecklistTemplate()')
+    throw e
+  }
 }
